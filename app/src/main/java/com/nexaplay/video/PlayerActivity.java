@@ -233,9 +233,8 @@ public class PlayerActivity extends AppCompatActivity {
 
         try {
             ArrayList<String> opts = new ArrayList<>();
-            opts.add("--aout=android_audiotrack");
-            opts.add("--audio-time-stretch");
-            opts.add("--file-caching=150");
+            opts.add("--aout=opensles");
+            opts.add("--file-caching=250");
             opts.add("--network-caching=800");
             opts.add("--input-fast-seek");
             opts.add("--no-stats");
@@ -251,6 +250,9 @@ public class PlayerActivity extends AppCompatActivity {
                 int newW = r - l, newH = b - t;
                 if (newW != (or - ol) || newH != (ob - ot)) {
                     if (mMediaPlayer != null && surfacesCreated) {
+                        if (newW > 0 && newH > 0) {
+                            mMediaPlayer.getVLCVout().setWindowSize(newW, newH);
+                        }
                         mMediaPlayer.updateVideoSurfaces();
                         if (ratioMode == 5 && newW > 0 && newH > 0) {
                             mMediaPlayer.setAspectRatio(newW + ":" + newH);
@@ -386,10 +388,10 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         final int target = volumeBoost;
-        final int[] steps = {Math.round(target * 0.2f), Math.round(target * 0.55f), Math.round(target * 0.85f), target};
-        final int[] delays = {15, 40, 70, 100};
-        for (int i = 0; i < steps.length; i++) {
-            final int v = steps[i];
+        final float[] curve = {0.04f, 0.10f, 0.18f, 0.28f, 0.40f, 0.54f, 0.68f, 0.82f, 0.92f, 1.0f};
+        final int[] delays = {45, 58, 71, 84, 97, 110, 123, 136, 150, 165};
+        for (int i = 0; i < curve.length; i++) {
+            final int v = Math.round(target * curve[i]);
             volumeRampHandler.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted) {
                     mMediaPlayer.setVolume(v);
@@ -687,7 +689,7 @@ public class PlayerActivity extends AppCompatActivity {
                 boolean attached = mMediaPlayer.getVLCVout().areViewsAttached();
                 int lw = mVideoLayout != null ? mVideoLayout.getWidth() : 0;
                 int lh = mVideoLayout != null ? mVideoLayout.getHeight() : 0;
-                boolean hasSurface = surfacesCreated || hasValidSurfaceView(mVideoLayout);
+                boolean hasSurface = surfacesCreated;
                 long waited = SystemClock.elapsedRealtime() - startedWaitingAt;
                 boolean orientationMatches = desiredPortrait == null
                         || (desiredPortrait ? lh >= lw : lw >= lh)
@@ -697,6 +699,9 @@ public class PlayerActivity extends AppCompatActivity {
                     if (pendingPlayStartRun == this) pendingPlayStartRun = null;
                     if (!attached && mVideoLayout != null) {
                         mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                    }
+                    if (lw > 0 && lh > 0) {
+                        mMediaPlayer.getVLCVout().setWindowSize(lw, lh);
                     }
                     mMediaPlayer.updateVideoSurfaces();
                     mMediaPlayer.play();
@@ -732,25 +737,35 @@ public class PlayerActivity extends AppCompatActivity {
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=150");
+            media.addOption(":file-caching=250");
             media.addOption(":network-caching=800");
             media.addOption(":input-fast-seek");
+            if (Math.abs(currentSpeed - 1.0f) >= 0.01f) {
+                media.addOption(":audio-time-stretch");
+            } else {
+                media.addOption(":no-audio-time-stretch");
+            }
 
             long itemDuration = item != null ? item.duration : 0L;
             int vw = item != null ? item.width : 0;
             int vh = item != null ? item.height : 0;
-            boolean isShortClip = itemDuration > 0L && itemDuration <= 20000L;
+            boolean isShortClip = itemDuration <= 0L || itemDuration <= 90_000L;
+            boolean isSub4k = Math.max(vw, vh) <= 2200;
             if (isShortClip) {
                 media.addOption(":no-drop-late-frames");
                 media.addOption(":no-skip-frames");
             }
             if (decoderMode == 3) {
                 media.setHWDecoderEnabled(false, false);
+                media.addOption(":avcodec-threads=4");
             } else if (decoderMode == 2) {
                 media.setHWDecoderEnabled(true, true);
+            } else if (decoderMode == 0 && isShortClip && isSub4k) {
+                media.setHWDecoderEnabled(false, false);
+                media.addOption(":avcodec-threads=4");
             } else {
                 media.setHWDecoderEnabled(true, false);
-                if (isShortClip && decoderMode == 0 && Math.max(vw, vh) <= 2200) {
+                if (isShortClip) {
                     media.addOption(":no-mediacodec-dr");
                     media.addOption(":no-omxil-dr");
                 }
@@ -762,7 +777,9 @@ public class PlayerActivity extends AppCompatActivity {
             pendingResumeMs = (prefs.isResumeEnabled() && keyPath != null) ? prefs.getPosition(keyPath) : 0;
             attachPlayerListener(seq);
             applyRatioMode();
-            mMediaPlayer.setRate(currentSpeed);
+            if (Math.abs(currentSpeed - 1.0f) >= 0.01f) {
+                mMediaPlayer.setRate(currentSpeed);
+            }
             mMediaPlayer.setVolume(0);
             syncMuteUiOnly();
             schedulePlayWhenSurfaceReady(seq, desiredPortrait);
@@ -844,7 +861,6 @@ public class PlayerActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) return;
             if (ev.type == MediaPlayer.Event.Opening) {
                 volumeRampDone = false;
-                mMediaPlayer.setVolume(0);
             } else if (ev.type == MediaPlayer.Event.LengthChanged) {
                 long len = ev.getLengthChanged();
                 if (len > 0) {
@@ -853,7 +869,7 @@ public class PlayerActivity extends AppCompatActivity {
                     tvRemainingTime.setText(formatEndTime(0, len));
                 }
             } else if (ev.type == MediaPlayer.Event.TimeChanged) {
-                if (!volumeRampDone && !isMuted) {
+                if (!volumeRampDone) {
                     volumeRampDone = true;
                     rampVolumeIn(playbackSeq);
                 }

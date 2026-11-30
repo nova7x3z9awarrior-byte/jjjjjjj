@@ -57,6 +57,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Set;
@@ -81,7 +82,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean searchHasText = false, sortAsc = true;
     private Boolean lastIsGrid = null;
     private int lastGridCols = -1;
-    private String lastRenderKey = null;
+    private String lastRenderKey = null, pendingRestoreFolderName = null;
+    private boolean currentHeaderExpanded = true;
+    private final HashMap<String, Parcelable> scrollStates = new HashMap<>();
+    private final HashMap<String, Boolean> headerExpandedStates = new HashMap<>();
     private static volatile boolean libraryLoaded = false, cacheNeedsOrientationRefresh = false;
     private static final ArrayList<FolderItem> cachedFolders = new ArrayList<>();
     private static final ArrayList<VideoItem> cachedVideos = new ArrayList<>();
@@ -157,9 +161,18 @@ public class MainActivity extends AppCompatActivity {
 
         recyclerView.setHasFixedSize(true);
         recyclerView.setItemViewCacheSize(24);
+        if (appBarLayout != null) {
+            appBarLayout.addOnOffsetChangedListener((ab, offset) -> currentHeaderExpanded = (offset == 0));
+        }
         styleSearchView();
 
-        btnBackMain.setOnClickListener(v -> { closeSearch(); openFolder = null; category = 0; renderLocal(); });
+        btnBackMain.setOnClickListener(v -> {
+            saveCurrentScrollState();
+            if (searchView.getVisibility() == View.VISIBLE || searchHasText) closeSearch();
+            openFolder = null;
+            category = 0;
+            renderLocal();
+        });
         btnViewToggle.setOnClickListener(v -> {
             prefs.setGridView(!prefs.isGridView());
             renderLocal();
@@ -225,11 +238,33 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        if (savedInstanceState != null) {
+            category = savedInstanceState.getInt("saved_category", 0);
+            navMode = savedInstanceState.getInt("saved_nav_mode", 0);
+            activePlaylist = savedInstanceState.getString("saved_active_playlist", null);
+            pendingRestoreFolderName = savedInstanceState.getString("saved_open_folder", null);
+            Bundle scrollBundle = savedInstanceState.getBundle("saved_scroll_states");
+            if (scrollBundle != null) {
+                for (String k : scrollBundle.keySet()) {
+                    Parcelable st = scrollBundle.getParcelable(k);
+                    if (st != null) scrollStates.put(k, st);
+                }
+            }
+            Bundle hdrBundle = savedInstanceState.getBundle("saved_header_states");
+            if (hdrBundle != null) {
+                for (String k : hdrBundle.keySet()) {
+                    headerExpandedStates.put(k, hdrBundle.getBoolean(k, true));
+                }
+            }
+        }
+
         updateLayoutManager();
         if (!libraryLoaded) loadCacheFromDisk(this);
         if (libraryLoaded) {
             synchronized (cachedFolders) { allFolders.addAll(cachedFolders); allVideos.addAll(cachedVideos); }
-            renderLocal();
+            restorePendingFolderIfReady();
+            if (navMode == 1) showSettingsTab();
+            else renderLocal();
             if (hasPerm()) loadVideos(true);
         } else checkPerms();
     }
@@ -376,13 +411,100 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void closeSearch() {
+        boolean wasActive = searchHasText || searchView.getVisibility() == View.VISIBLE;
         searchHasText = false;
         searchView.setQuery("", false);
         searchView.clearFocus();
         searchView.setVisibility(View.GONE);
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchView.getWindowToken(), 0);
-        filterList("");
+        if (wasActive) filterList("");
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        saveCurrentScrollState();
+    }
+
+    @Override protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        saveCurrentScrollState();
+        outState.putInt("saved_category", category);
+        outState.putInt("saved_nav_mode", navMode);
+        outState.putString("saved_active_playlist", activePlaylist);
+        outState.putString("saved_open_folder", openFolder != null ? openFolder.name : pendingRestoreFolderName);
+        Bundle scrollBundle = new Bundle();
+        for (MapEntryHelperEntry entryKey : wrapScrollEntries()) {
+            scrollBundle.putParcelable(entryKey.key, entryKey.state);
+        }
+        outState.putBundle("saved_scroll_states", scrollBundle);
+        Bundle hdrBundle = new Bundle();
+        for (String k : headerExpandedStates.keySet()) {
+            Boolean v = headerExpandedStates.get(k);
+            if (v != null) hdrBundle.putBoolean(k, v);
+        }
+        outState.putBundle("saved_header_states", hdrBundle);
+    }
+
+    private static final class MapEntryHelperEntry {
+        final String key;
+        final Parcelable state;
+        MapEntryHelperEntry(String key, Parcelable state) { this.key = key; this.state = state; }
+    }
+
+    private ArrayList<MapEntryHelperEntry> wrapScrollEntries() {
+        ArrayList<MapEntryHelperEntry> list = new ArrayList<>();
+        for (String k : scrollStates.keySet()) {
+            Parcelable st = scrollStates.get(k);
+            if (st != null) list.add(new MapEntryHelperEntry(k, st));
+        }
+        return list;
+    }
+
+    private void restorePendingFolderIfReady() {
+        if (pendingRestoreFolderName == null) return;
+        for (FolderItem f : allFolders) {
+            if (pendingRestoreFolderName.equals(f.name)) {
+                openFolder = f;
+                pendingRestoreFolderName = null;
+                break;
+            }
+        }
+    }
+
+    private String currentDestKey() {
+        return openFolder != null ? "F:" + openFolder.name : "C:" + category + ":" + activePlaylist;
+    }
+
+    private void saveCurrentScrollState() {
+        if (navMode != 0 || lastRenderKey == null || recyclerView == null) return;
+        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+        if (lm != null) {
+            Parcelable state = lm.onSaveInstanceState();
+            if (state != null) scrollStates.put(lastRenderKey, state);
+            headerExpandedStates.put(lastRenderKey, currentHeaderExpanded);
+        }
+    }
+
+    private void restoreScrollStateForKey(String destKey, Parcelable fallbackState) {
+        final Parcelable target = scrollStates.containsKey(destKey) ? scrollStates.get(destKey) : fallbackState;
+        final Boolean wantExpanded = headerExpandedStates.get(destKey);
+        if (appBarLayout != null && wantExpanded != null) {
+            appBarLayout.setExpanded(wantExpanded, false);
+        }
+        if (target == null || recyclerView == null) return;
+        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+        if (lm != null) {
+            lm.onRestoreInstanceState(target);
+            recyclerView.post(() -> {
+                if (isFinishing() || isDestroyed() || !destKey.equals(lastRenderKey)) return;
+                RecyclerView.LayoutManager postLm = recyclerView.getLayoutManager();
+                if (postLm != null) postLm.onRestoreInstanceState(target);
+                if (appBarLayout != null && wantExpanded != null) {
+                    appBarLayout.setExpanded(wantExpanded, false);
+                }
+            });
+        }
     }
 
     @Override protected void onResume() {
@@ -395,24 +517,29 @@ public class MainActivity extends AppCompatActivity {
             if (navMode == 0) updateLayoutManager();
             loadVideos(false);
         } else if (navMode == 0) {
+            String destKey = currentDestKey();
             boolean layoutChanged = updateLayoutManager();
             RecyclerView.Adapter<?> curAdapter = recyclerView.getAdapter();
             boolean wantFolders = (openFolder == null && category == 0);
             if (!layoutChanged && wantFolders && curAdapter instanceof FolderAdapter) {
+                Parcelable rvState = recyclerView.getLayoutManager() != null
+                        ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
                 ((FolderAdapter) curAdapter).refreshPrefs();
                 curAdapter.notifyDataSetChanged();
+                restoreScrollStateForKey(destKey, rvState);
             } else if (!layoutChanged && !wantFolders && curAdapter instanceof VideoAdapter) {
+                Parcelable rvState = recyclerView.getLayoutManager() != null
+                        ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
                 ((VideoAdapter) curAdapter).refreshPrefs();
                 curAdapter.notifyDataSetChanged();
+                restoreScrollStateForKey(destKey, rvState);
                 ensureLastPlayedVisible();
             } else {
                 Parcelable rvState = recyclerView.getLayoutManager() != null
                         ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
                 if (wantFolders) attachFolderAdapter();
                 else attachVideoAdapter();
-                if (rvState != null && recyclerView.getLayoutManager() != null) {
-                    recyclerView.getLayoutManager().onRestoreInstanceState(rvState);
-                }
+                restoreScrollStateForKey(destKey, rvState);
                 if (!wantFolders) ensureLastPlayedVisible();
             }
         }
@@ -427,15 +554,19 @@ public class MainActivity extends AppCompatActivity {
             if (lp.equals(filteredVideos.get(i).path)) { idx = i; break; }
         }
         if (idx < 0) return;
-        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
-        if (lm instanceof LinearLayoutManager) {
-            LinearLayoutManager llm = (LinearLayoutManager) lm;
-            int first = llm.findFirstVisibleItemPosition();
-            int last = llm.findLastVisibleItemPosition();
-            if (first != RecyclerView.NO_POSITION && (idx < first || idx > last)) {
-                recyclerView.scrollToPosition(idx);
+        final int targetIdx = idx;
+        recyclerView.post(() -> {
+            if (isFinishing() || isDestroyed() || (openFolder == null && category == 0)) return;
+            RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+            if (lm instanceof LinearLayoutManager) {
+                LinearLayoutManager llm = (LinearLayoutManager) lm;
+                int first = llm.findFirstVisibleItemPosition();
+                int last = llm.findLastVisibleItemPosition();
+                if (first != RecyclerView.NO_POSITION && (targetIdx < first || targetIdx > last)) {
+                    recyclerView.scrollToPosition(targetIdx);
+                }
             }
-        }
+        });
     }
 
     @Override protected void onDestroy() { super.onDestroy(); scanExec.shutdownNow(); }
@@ -545,6 +676,7 @@ public class MainActivity extends AppCompatActivity {
                     allFolders.clear(); allFolders.addAll(scannedF);
                     synchronized (cachedFolders) { cachedVideos.clear(); cachedVideos.addAll(scannedV); cachedFolders.clear(); cachedFolders.addAll(scannedF); }
                     libraryLoaded = true;
+                    restorePendingFolderIfReady();
                     if (navMode == 0) renderLocal();
                 } else if (navMode == 0) {
                     emptyContainer.setVisibility(View.GONE);
@@ -636,13 +768,23 @@ public class MainActivity extends AppCompatActivity {
         tvNavVideo.setTextColor(Color.WHITE);
         tvNavSettings.setTextColor(0xFF9CA3AF);
 
-        String destKey = openFolder != null ? "F:" + openFolder.name : "C:" + category + ":" + activePlaylist;
+        String destKey = currentDestKey();
         boolean sameDestination = destKey.equals(lastRenderKey);
-        Parcelable preservedScroll = (sameDestination && recyclerView.getLayoutManager() != null)
-                ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
+        if (!sameDestination && lastRenderKey != null && recyclerView.getLayoutManager() != null) {
+            Parcelable leavingState = recyclerView.getLayoutManager().onSaveInstanceState();
+            if (leavingState != null) scrollStates.put(lastRenderKey, leavingState);
+            headerExpandedStates.put(lastRenderKey, currentHeaderExpanded);
+        }
+        Parcelable preservedScroll = scrollStates.get(destKey);
+        if (preservedScroll == null && sameDestination && recyclerView.getLayoutManager() != null) {
+            preservedScroll = recyclerView.getLayoutManager().onSaveInstanceState();
+        }
         lastRenderKey = destKey;
 
-        if (!sameDestination && appBarLayout != null) appBarLayout.setExpanded(true, false);
+        if (!sameDestination && appBarLayout != null) {
+            Boolean wantExpanded = headerExpandedStates.get(destKey);
+            appBarLayout.setExpanded(wantExpanded == null || wantExpanded, false);
+        }
 
         boolean isHome = (openFolder == null && (category == 0 || category == 1));
         chipBar.setVisibility(isHome ? View.VISIBLE : View.GONE);
@@ -665,9 +807,7 @@ public class MainActivity extends AppCompatActivity {
             tvTopTitle.setTextColor(0xFFF3F4F6);
             currentVideos.clear(); currentVideos.addAll(openFolder.videos);
             showVideoList();
-            if (preservedScroll != null && recyclerView.getLayoutManager() != null) {
-                recyclerView.getLayoutManager().onRestoreInstanceState(preservedScroll);
-            }
+            restoreScrollStateForKey(destKey, preservedScroll);
             return;
         }
         if (category > 1) {
@@ -721,12 +861,11 @@ public class MainActivity extends AppCompatActivity {
             filteredVideos.addAll(currentVideos);
             attachVideoAdapter();
         }
-        if (preservedScroll != null && recyclerView.getLayoutManager() != null) {
-            recyclerView.getLayoutManager().onRestoreInstanceState(preservedScroll);
-        }
+        restoreScrollStateForKey(destKey, preservedScroll);
     }
 
     private void showSettingsTab() {
+        saveCurrentScrollState();
         navMode = 1;
         settingsTabPanel.setVisibility(View.VISIBLE);
         homeCoordinator.setVisibility(View.GONE);
@@ -752,7 +891,12 @@ public class MainActivity extends AppCompatActivity {
         tvEmpty.setText("No videos found on device");
         emptyContainer.setVisibility(filteredFolders.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         recyclerView.setAdapter(new FolderAdapter(filteredFolders, prefs, prefs.isGridView(), new FolderAdapter.OnFolderClick() {
-            @Override public void onClick(FolderItem f) { closeSearch(); openFolder = f; renderLocal(); }
+            @Override public void onClick(FolderItem f) {
+                saveCurrentScrollState();
+                if (searchView.getVisibility() == View.VISIBLE || searchHasText) closeSearch();
+                openFolder = f;
+                renderLocal();
+            }
             @Override public void onMore(FolderItem f, View anchor) { showFolderSheet(f); }
         }));
     }

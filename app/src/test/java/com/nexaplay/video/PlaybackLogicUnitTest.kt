@@ -107,4 +107,15 @@ class PlaybackLogicUnitTest {
         val xml = stringsFile.readText()
         assertTrue(xml.contains("<string name=\"app_name\">Suii Player</string>"))
     }
+
+    @Test
+    fun manifest_retainsMainActivityConfigChangesToPreserveScrollAcrossOrientationChanges() {
+        val manifestFile = listOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml")
+        ).first { it.exists() }
+        val xml = manifestFile.readText()
+        assertTrue(xml.contains(".MainActivity"))
+        assertTrue(xml.contains("android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden\""))
+    }
 }
