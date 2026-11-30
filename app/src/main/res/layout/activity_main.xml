@@ -428,20 +428,6 @@
                 android:text="No videos found"
                 android:textColor="@color/nexa_text_secondary"
                 android:textSize="14.5sp" />
-
-            <TextView
-                android:id="@+id/btnEmptyAction"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_btn_blue"
-                android:gravity="center"
-                android:paddingHorizontal="20dp"
-                android:text="Grant Storage Permission"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
         </LinearLayout>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 

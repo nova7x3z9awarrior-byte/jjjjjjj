@@ -63,6 +63,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.interfaces.IVLCVout;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -91,10 +92,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     private boolean isLocked = false, kidsLock = false, isBgPlay = false, isNightMode = false, isMirrored = false;
     private boolean isMuted = false, audioManagerMutedByUs = false, isDraggingSeek = false, isLongPressing = false, pendingResumeApplied = false, sleepAtEnd = false;
-    private boolean isModalOpen = false, hasStartedPlayback = false, volumeRampDone = false;
+    private boolean isModalOpen = false, hasStartedPlayback = false, volumeRampDone = false, surfacesCreated = false;
     private int modalToken = 0;
     private long pendingResumeMs = 0, abPointA = -1, abPointB = -1, audioDelayMs = 0, subDelayMs = 0, totalLen = 0;
-    private long lastLiveSeekMs = 0, ignoreStaleTimeUntilMs = 0, expectedSeekTargetMs = -1, lastSwitchAtMs = 0;
+    private long lastSwitchAtMs = 0;
     private long dblTapAccumMs = 0, dblTapExpireAt = 0;
     private int dblTapDir = 0, savedStreamVolume = -1, playbackSeq = 0;
     private int decoderMode, repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0;
@@ -104,6 +105,23 @@ public class PlayerActivity extends AppCompatActivity {
     private AudioManager.OnAudioFocusChangeListener focusListener;
     private final ExecutorService playerBgExec = Executors.newSingleThreadExecutor();
     private final Handler volumeRampHandler = new Handler(Looper.getMainLooper());
+    private final SeekCoordinator seekCoordinator = new SeekCoordinator();
+    private Runnable pendingPlayStartRun = null;
+    private final Runnable seekFlushRun = this::flushPendingSeek;
+    private final IVLCVout.Callback vlcVoutCallback = new IVLCVout.Callback() {
+        @Override public void onSurfacesCreated(IVLCVout vlcVout) {
+            surfacesCreated = true;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed() && pendingPlayStartRun != null) {
+                    pendingPlayStartRun.run();
+                }
+            });
+        }
+
+        @Override public void onSurfacesDestroyed(IVLCVout vlcVout) {
+            surfacesCreated = false;
+        }
+    };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideUnlockRun = () -> {
@@ -217,10 +235,9 @@ public class PlayerActivity extends AppCompatActivity {
             ArrayList<String> opts = new ArrayList<>();
             opts.add("--aout=android_audiotrack");
             opts.add("--audio-time-stretch");
-            opts.add("--file-caching=500");
-            opts.add("--network-caching=1000");
-            opts.add("--clock-jitter=0");
-            opts.add("--clock-synchro=0");
+            opts.add("--file-caching=150");
+            opts.add("--network-caching=800");
+            opts.add("--input-fast-seek");
             opts.add("--no-stats");
             opts.add("--no-video-title-show");
             opts.add("--freetype-fontsize=" + prefs.getSubSize());
@@ -228,7 +245,22 @@ public class PlayerActivity extends AppCompatActivity {
             if (prefs.isStereoMono()) opts.add("--stereo-mode=4");
             mLibVLC = new LibVLC(this, opts);
             mMediaPlayer = new MediaPlayer(mLibVLC);
+            mMediaPlayer.getVLCVout().addCallback(vlcVoutCallback);
             mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+            mVideoLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int newW = r - l, newH = b - t;
+                if (newW != (or - ol) || newH != (ob - ot)) {
+                    if (mMediaPlayer != null && surfacesCreated) {
+                        mMediaPlayer.updateVideoSurfaces();
+                        if (ratioMode == 5 && newW > 0 && newH > 0) {
+                            mMediaPlayer.setAspectRatio(newW + ":" + newH);
+                        }
+                    }
+                    if (pendingPlayStartRun != null) {
+                        pendingPlayStartRun.run();
+                    }
+                }
+            });
         } catch (Throwable t) {
             Toast.makeText(this, "Player error: " + t.getMessage(), Toast.LENGTH_LONG).show();
             finish();
@@ -404,71 +436,86 @@ public class PlayerActivity extends AppCompatActivity {
         savedStreamVolume = -1;
     }
 
-    private void applyAutoOrientation(String filePath, VideoItem item, int seq) {
-        int om = prefs.getOrientationMode();
-        if (om == 1) { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); return; }
-        if (om == 2) { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT); return; }
-        if (om == 3) { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR); return; }
+    private String resolveFolderName(VideoItem item) {
+        if (item == null) return null;
+        if (item.folderName != null && !item.folderName.isEmpty()) return item.folderName;
+        if (item.path == null || item.path.startsWith("content://") || item.path.startsWith("http")) return null;
+        File parent = new File(item.path).getParentFile();
+        return parent != null ? parent.getName() : null;
+    }
 
-        if (item.width > 0 && item.height > 0) {
-            int initOrient = item.height > item.width
+    private Boolean applyResolvedOrientation(VideoItem item) {
+        int om = prefs.getOrientationMode();
+        if (om == 1) {
+            if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            }
+            return Boolean.FALSE;
+        }
+        if (om == 2) {
+            if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            }
+            return Boolean.TRUE;
+        }
+        if (om == 3) {
+            if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+            }
+            return null;
+        }
+        if (item != null && item.width > 0 && item.height > 0) {
+            boolean portrait = item.height > item.width;
+            int targetOrient = portrait
                     ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-            if (getRequestedOrientation() != initOrient) {
-                setRequestedOrientation(initOrient);
+            if (getRequestedOrientation() != targetOrient) {
+                setRequestedOrientation(targetOrient);
             }
+            return portrait;
         }
-        if (!item.orientationVerified && filePath != null) {
-            playerBgExec.execute(() -> {
-                int w = 0, h = 0;
-                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-                try {
-                    if (filePath.startsWith("content://")) {
-                        mmr.setDataSource(PlayerActivity.this, Uri.parse(filePath));
-                    } else {
-                        mmr.setDataSource(filePath);
-                    }
-                    String sw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
-                    String sh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-                    String rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
-                    if (sw != null && sh != null) {
-                        w = Integer.parseInt(sw.trim());
-                        h = Integer.parseInt(sh.trim());
-                    }
-                    if (rot != null) {
-                        int deg = Math.abs(Integer.parseInt(rot.trim())) % 360;
-                        if (deg == 90 || deg == 270) {
-                            int tmp = w;
-                            w = h;
-                            h = tmp;
-                        }
-                    }
-                } catch (Exception ignored) {} finally {
-                    try { mmr.release(); } catch (Exception ignored) {}
+        return null;
+    }
+
+    private void populateMetadataBlocking(String filePath, VideoItem item) {
+        if (filePath == null || item == null) return;
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            if (filePath.startsWith("content://")) {
+                mmr.setDataSource(PlayerActivity.this, Uri.parse(filePath));
+            } else {
+                mmr.setDataSource(filePath);
+            }
+            String sw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String sh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            String rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            String sdur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            int w = 0, h = 0;
+            if (sw != null && sh != null) {
+                w = Integer.parseInt(sw.trim());
+                h = Integer.parseInt(sh.trim());
+            }
+            if (rot != null) {
+                int deg = Math.abs(Integer.parseInt(rot.trim())) % 360;
+                if (deg == 90 || deg == 270) {
+                    int tmp = w;
+                    w = h;
+                    h = tmp;
                 }
-                final int fw = w, fh = h;
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
-                    item.orientationVerified = true;
-                    if (fw > 0 && fh > 0) {
-                        item.width = fw;
-                        item.height = fh;
-                        if (prefs.getOrientationMode() == 0) {
-                            int targetOrient = fh > fw
-                                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-                            if (getRequestedOrientation() != targetOrient) {
-                                setRequestedOrientation(targetOrient);
-                            }
-                        }
-                    } else if (item.width <= 0 || item.height <= 0) {
-                        if (getRequestedOrientation() == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
-                        }
-                    }
-                });
-            });
+            }
+            if (w > 0 && h > 0) {
+                item.width = w;
+                item.height = h;
+            }
+            if (sdur != null && item.duration <= 0L) {
+                long d = Long.parseLong(sdur.trim());
+                if (d > 0L) item.duration = d;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try { mmr.release(); } catch (Exception ignored) {}
         }
+        item.orientationVerified = true;
     }
 
     private void hideSystemUI() {
@@ -538,6 +585,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (PlaylistHolder.currentIndex < 0) PlaylistHolder.currentIndex = 0;
         if (PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) PlaylistHolder.currentIndex = 0;
         final int seq = ++playbackSeq;
+        pendingPlayStartRun = null;
+        handler.removeCallbacks(seekFlushRun);
+        seekCoordinator.reset();
         VideoItem item = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
         PlaylistHolder.lastPlayedPath = item.path;
         tvTitle.setText(item.title != null ? item.title : "Video");
@@ -555,6 +605,8 @@ public class PlayerActivity extends AppCompatActivity {
         cleanupVaultPlay();
         if (!item.isVaultItem && item.path != null) {
             prefs.addHistory(item.path, item.title);
+            String folderKey = resolveFolderName(item);
+            if (folderKey != null) prefs.setFolderLastVideo(folderKey, item.path);
             prefs.markWatched(item.path);
         }
         if (item.isVaultItem) {
@@ -575,6 +627,9 @@ public class PlayerActivity extends AppCompatActivity {
                     UiHelper.dialogBuilder(this).setTitle("Opening Vault Video").setView(waitBox).setCancelable(false));
             playerBgExec.execute(() -> {
                 File f = vaultManager.getPlayableFile(item);
+                if (f != null && f.exists() && (item.width <= 0 || item.height <= 0 || item.duration <= 0)) {
+                    populateMetadataBlocking(f.getAbsolutePath(), item);
+                }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || seq != playbackSeq) {
                         if (waitDlg.isShowing()) waitDlg.dismiss();
@@ -584,8 +639,8 @@ public class PlayerActivity extends AppCompatActivity {
                     if (f != null && f.exists()) {
                         activeVaultItem = item;
                         if (f.getAbsolutePath().contains("/cache/")) tempVaultFile = f;
-                        applyAutoOrientation(f.getAbsolutePath(), item, seq);
-                        startMedia(f.getAbsolutePath(), item.path, seq);
+                        Boolean desiredPortrait = applyResolvedOrientation(item);
+                        startMedia(f.getAbsolutePath(), item.path, item, seq, desiredPortrait);
                     } else {
                         Toast.makeText(this, "Decryption failed", Toast.LENGTH_SHORT).show();
                         finish();
@@ -593,17 +648,76 @@ public class PlayerActivity extends AppCompatActivity {
                 });
             });
         } else if (item.path != null) {
-            applyAutoOrientation(item.path, item, seq);
-            startMedia(item.path, item.path, seq);
+            boolean needsMetadataProbe = !item.isNetworkItem && (item.width <= 0 || item.height <= 0 || item.duration <= 0L);
+            if (!needsMetadataProbe) {
+                Boolean desiredPortrait = applyResolvedOrientation(item);
+                startMedia(item.path, item.path, item, seq, desiredPortrait);
+            } else {
+                playerBgExec.execute(() -> {
+                    populateMetadataBlocking(item.path, item);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                        if (item.duration > 0L) {
+                            totalLen = item.duration;
+                            seekBar.setMax((int) Math.max(1000L, item.duration));
+                            tvRemainingTime.setText(formatEndTime(0, totalLen));
+                        }
+                        Boolean desiredPortrait = applyResolvedOrientation(item);
+                        startMedia(item.path, item.path, item, seq, desiredPortrait);
+                    });
+                });
+            }
         } else {
             finish();
         }
     }
 
-    private void startMedia(String playPath, String keyPath, int seq) {
+    private boolean hasValidSurfaceView(View v) {
+        return findVideoSurfaceView(v) != null;
+    }
+
+    private void schedulePlayWhenSurfaceReady(final int seq, final Boolean desiredPortrait) {
+        final long startedWaitingAt = SystemClock.elapsedRealtime();
+        final boolean[] started = {false};
+        pendingPlayStartRun = new Runnable() {
+            @Override public void run() {
+                if (started[0] || isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) {
+                    return;
+                }
+                boolean attached = mMediaPlayer.getVLCVout().areViewsAttached();
+                int lw = mVideoLayout != null ? mVideoLayout.getWidth() : 0;
+                int lh = mVideoLayout != null ? mVideoLayout.getHeight() : 0;
+                boolean hasSurface = surfacesCreated || hasValidSurfaceView(mVideoLayout);
+                long waited = SystemClock.elapsedRealtime() - startedWaitingAt;
+                boolean orientationMatches = desiredPortrait == null
+                        || (desiredPortrait ? lh >= lw : lw >= lh)
+                        || waited >= 260L;
+                if ((attached && hasSurface && lw > 0 && lh > 0 && orientationMatches) || waited >= 450L) {
+                    started[0] = true;
+                    if (pendingPlayStartRun == this) pendingPlayStartRun = null;
+                    if (!attached && mVideoLayout != null) {
+                        mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                    }
+                    mMediaPlayer.updateVideoSurfaces();
+                    mMediaPlayer.play();
+                } else {
+                    handler.postDelayed(this, 16L);
+                }
+            }
+        };
+        if (mVideoLayout != null) {
+            mVideoLayout.post(pendingPlayStartRun);
+        } else {
+            pendingPlayStartRun.run();
+        }
+    }
+
+    private void startMedia(String playPath, String keyPath, VideoItem item, int seq, Boolean desiredPortrait) {
         if (mLibVLC == null || mMediaPlayer == null) return;
         try {
             volumeRampHandler.removeCallbacksAndMessages(null);
+            handler.removeCallbacks(seekFlushRun);
+            seekCoordinator.reset();
             volumeRampDone = false;
             if (hasStartedPlayback) {
                 mMediaPlayer.setVolume(0);
@@ -611,27 +725,47 @@ public class PlayerActivity extends AppCompatActivity {
             }
             hasStartedPlayback = true;
 
+            if (!mMediaPlayer.getVLCVout().areViewsAttached() && mVideoLayout != null) {
+                mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+            }
+
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=500");
-            media.addOption(":clock-jitter=0");
-            media.addOption(":clock-synchro=0");
-            if (decoderMode == 3) media.setHWDecoderEnabled(false, false);
-            else media.setHWDecoderEnabled(true, decoderMode == 2);
+            media.addOption(":file-caching=150");
+            media.addOption(":network-caching=800");
+            media.addOption(":input-fast-seek");
+
+            long itemDuration = item != null ? item.duration : 0L;
+            int vw = item != null ? item.width : 0;
+            int vh = item != null ? item.height : 0;
+            boolean isShortClip = itemDuration > 0L && itemDuration <= 20000L;
+            if (isShortClip) {
+                media.addOption(":no-drop-late-frames");
+                media.addOption(":no-skip-frames");
+            }
+            if (decoderMode == 3) {
+                media.setHWDecoderEnabled(false, false);
+            } else if (decoderMode == 2) {
+                media.setHWDecoderEnabled(true, true);
+            } else {
+                media.setHWDecoderEnabled(true, false);
+                if (isShortClip && decoderMode == 0 && Math.max(vw, vh) <= 2200) {
+                    media.addOption(":no-mediacodec-dr");
+                    media.addOption(":no-omxil-dr");
+                }
+            }
             mMediaPlayer.setMedia(media);
             media.release();
 
             pendingResumeApplied = false;
-            expectedSeekTargetMs = -1;
-            ignoreStaleTimeUntilMs = 0;
             pendingResumeMs = (prefs.isResumeEnabled() && keyPath != null) ? prefs.getPosition(keyPath) : 0;
             attachPlayerListener(seq);
             applyRatioMode();
             mMediaPlayer.setRate(currentSpeed);
             mMediaPlayer.setVolume(0);
             syncMuteUiOnly();
-            mMediaPlayer.play();
+            schedulePlayWhenSurfaceReady(seq, desiredPortrait);
 
             if (prefs.isSubAutoLoad() && !playPath.startsWith("content://")) {
                 int dot = playPath.lastIndexOf('.');
@@ -667,26 +801,41 @@ public class PlayerActivity extends AppCompatActivity {
         return "-" + fmt(Math.max(0, totalMs - posMs));
     }
 
-    private void fastSeekTo(long positionMs, boolean updateUi, boolean fastDrag) {
+    private void updateSeekUi(long targetMs, long lengthMs) {
+        if (!isDraggingSeek) seekBar.setProgress((int) targetMs);
+        tvCurrentTime.setText(fmt(targetMs));
+        tvRemainingTime.setText(formatEndTime(targetMs, lengthMs));
+    }
+
+    private void requestSeek(long positionMs, boolean updateUi, boolean fastSeek, boolean fromRelease) {
         if (mMediaPlayer == null) return;
         long length = Math.max(totalLen, mMediaPlayer.getLength());
-        long target = Math.max(0, length > 0 ? Math.min(length, positionMs) : positionMs);
-        expectedSeekTargetMs = target;
-        ignoreStaleTimeUntilMs = SystemClock.elapsedRealtime() + 350L;
-        mMediaPlayer.setTime(target, fastDrag && length > 20000L);
+        long now = SystemClock.elapsedRealtime();
+        SeekCoordinator.SeekAction action = seekCoordinator.requestSeek(positionMs, length, now, fromRelease);
         if (updateUi) {
-            if (!isDraggingSeek) seekBar.setProgress((int) target);
-            tvCurrentTime.setText(fmt(target));
-            tvRemainingTime.setText(formatEndTime(target, length));
+            updateSeekUi(action.targetMs, length);
+        }
+        if (action.dispatchNow) {
+            handler.removeCallbacks(seekFlushRun);
+            mMediaPlayer.setTime(action.targetMs, fastSeek);
+        } else if (action.scheduleFlushDelayMs > 0L) {
+            handler.removeCallbacks(seekFlushRun);
+            handler.postDelayed(seekFlushRun, action.scheduleFlushDelayMs);
         }
     }
 
-    private void fastSeekTo(long positionMs, boolean updateUi) {
-        fastSeekTo(positionMs, updateUi, false);
+    private void flushPendingSeek() {
+        if (isFinishing() || isDestroyed() || mMediaPlayer == null) return;
+        SeekCoordinator.SeekAction action = seekCoordinator.popPendingFlush(SystemClock.elapsedRealtime());
+        if (action.dispatchNow && action.targetMs >= 0L) {
+            long length = Math.max(totalLen, mMediaPlayer.getLength());
+            updateSeekUi(action.targetMs, length);
+            mMediaPlayer.setTime(action.targetMs, true);
+        }
     }
 
     private void seekToPosition(long positionMs) {
-        fastSeekTo(positionMs, true, false);
+        requestSeek(positionMs, true, true, false);
     }
 
     private void attachPlayerListener(final int seq) {
@@ -710,11 +859,11 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 long t = ev.getTimeChanged();
                 if (abPointA >= 0 && abPointB > abPointA && t >= abPointB) {
-                    fastSeekTo(abPointA, true, false);
+                    requestSeek(abPointA, true, true, false);
                     return;
                 }
                 long now = SystemClock.elapsedRealtime();
-                if (now < ignoreStaleTimeUntilMs && expectedSeekTargetMs >= 0 && Math.abs(t - expectedSeekTargetMs) > 1500L) {
+                if (seekCoordinator.shouldIgnoreTimeChanged(t, now)) {
                     return;
                 }
                 if (!isDraggingSeek) {
@@ -729,9 +878,13 @@ public class PlayerActivity extends AppCompatActivity {
                     rampVolumeIn(playbackSeq);
                 }
                 long len = Math.max(totalLen, mMediaPlayer.getLength());
+                if (len > 0 && len != totalLen) {
+                    totalLen = len;
+                    seekBar.setMax((int) len);
+                }
                 if (!pendingResumeApplied && pendingResumeMs > 3000 && (len <= 0 || pendingResumeMs < len - 3000)) {
                     pendingResumeApplied = true;
-                    fastSeekTo(pendingResumeMs, true, false);
+                    requestSeek(pendingResumeMs, true, true, false);
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
@@ -795,11 +948,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (u) {
                     tvCurrentTime.setText(fmt(p));
                     tvRemainingTime.setText(formatEndTime(p, totalLen));
-                    long now = SystemClock.elapsedRealtime();
-                    if (now - lastLiveSeekMs >= 90L) {
-                        lastLiveSeekMs = now;
-                        fastSeekTo(p, false, true);
-                    }
+                    requestSeek(p, false, true, false);
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {
@@ -808,7 +957,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override public void onStopTrackingTouch(SeekBar sb) {
                 isDraggingSeek = false;
-                fastSeekTo(sb.getProgress(), true, false);
+                requestSeek(sb.getProgress(), true, true, true);
                 scheduleHide();
             }
         });
@@ -842,8 +991,7 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnSeekBack10).setOnClickListener(v -> {
             if (mMediaPlayer != null) {
                 long step = 10000L;
-                long cur = expectedSeekTargetMs >= 0 && SystemClock.elapsedRealtime() < ignoreStaleTimeUntilMs
-                        ? expectedSeekTargetMs : mMediaPlayer.getTime();
+                long cur = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
                 long t = Math.max(0, cur - step);
                 seekToPosition(t);
                 showSeekHud(t, -step);
@@ -855,8 +1003,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (mMediaPlayer != null) {
                 long step = 10000L;
                 long max = Math.max(totalLen, mMediaPlayer.getLength());
-                long cur = expectedSeekTargetMs >= 0 && SystemClock.elapsedRealtime() < ignoreStaleTimeUntilMs
-                        ? expectedSeekTargetMs : mMediaPlayer.getTime();
+                long cur = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
                 long t = max > 0 ? Math.min(max, cur + step) : cur + step;
                 seekToPosition(t);
                 showSeekHud(t, step);
@@ -1245,7 +1392,8 @@ public class PlayerActivity extends AppCompatActivity {
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_step, "Frame Step (+1 Frame)", "Step forward", false, () -> {
             if (mMediaPlayer != null) {
                 if (mMediaPlayer.isPlaying()) mMediaPlayer.pause();
-                fastSeekTo(mMediaPlayer.getTime() + 42L, true);
+                long anchor = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
+                requestSeek(anchor + 42L, true, false, false);
                 showHud("Step +1 Frame");
             }
         });
@@ -1260,10 +1408,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (mMediaPlayer == null || PlaylistHolder.currentList.isEmpty()) return;
         decoderMode = mode;
         prefs.setDecoderMode(mode);
-        long pos = mMediaPlayer.getTime();
+        long pos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
         VideoItem it = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
         String p = (it.isVaultItem && tempVaultFile != null) ? tempVaultFile.getAbsolutePath() : it.path;
-        startMedia(p, it.path, ++playbackSeq);
+        Boolean desiredPortrait = applyResolvedOrientation(it);
+        startMedia(p, it.path, it, ++playbackSeq, desiredPortrait);
         if (pos > 3000) {
             pendingResumeMs = pos;
             pendingResumeApplied = false;
@@ -1719,7 +1868,7 @@ public class PlayerActivity extends AppCompatActivity {
                 float x = e.getX(), w = mVideoLayout.getWidth();
                 long step = prefs.getSeekSec() * 1000L;
                 long now = SystemClock.elapsedRealtime();
-                long basePos = (expectedSeekTargetMs >= 0 && now < ignoreStaleTimeUntilMs) ? expectedSeekTargetMs : mMediaPlayer.getTime();
+                long basePos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), now);
                 if (x < w * 0.35f) {
                     if (now < dblTapExpireAt && dblTapDir == -1) dblTapAccumMs += step;
                     else { dblTapDir = -1; dblTapAccumMs = step; }
@@ -1798,7 +1947,7 @@ public class PlayerActivity extends AppCompatActivity {
                     } else {
                         sb = b;
                     }
-                    startTimePos = mMediaPlayer.getTime();
+                    startTimePos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
                     lastSwipeTarget = startTimePos;
                     return true;
                 }
@@ -1839,15 +1988,12 @@ public class PlayerActivity extends AppCompatActivity {
                         long dt = (long) ((dx / w) * spanMs), maxL = Math.max(totalLen, mMediaPlayer.getLength());
                         lastSwipeTarget = maxL > 0 ? Math.max(0, Math.min(maxL, startTimePos + dt)) : Math.max(0, startTimePos + dt);
                         showSeekHud(lastSwipeTarget, lastSwipeTarget - startTimePos);
-                        long now = SystemClock.elapsedRealtime();
-                        if (now - lastLiveSeekMs >= 110L) {
-                            lastLiveSeekMs = now;
-                            fastSeekTo(lastSwipeTarget, true, true);
-                        }
+                        updateSeekUi(lastSwipeTarget, maxL);
+                        requestSeek(lastSwipeTarget, false, true, false);
                     }
                 } else if (action == MotionEvent.ACTION_UP) {
                     if (mode == 3) {
-                        fastSeekTo(lastSwipeTarget, true, false);
+                        requestSeek(lastSwipeTarget, true, true, true);
                     }
                     if (mode != 0) {
                         handler.removeCallbacks(hideHudRun);
@@ -1940,9 +2086,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (mMediaPlayer != null && PlaylistHolder.currentList != null && PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
             VideoItem vi = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
             if (!vi.isVaultItem && vi.path != null) {
-                long t = mMediaPlayer.getTime();
+                long rawTime = mMediaPlayer.getTime();
+                long t = seekCoordinator.getAnchorTime(rawTime, SystemClock.elapsedRealtime());
                 long len = Math.max(totalLen, vi.duration);
-                if (t < 0) return;
+                if (rawTime < 0 && t == 0) return;
                 if (len > 3000 && t >= len - 1500) prefs.savePosition(vi.path, 0L);
                 else prefs.savePosition(vi.path, t);
             }
@@ -1953,6 +2100,14 @@ public class PlayerActivity extends AppCompatActivity {
         if (activeVaultItem != null) { vaultManager.reLockIfNeeded(activeVaultItem); activeVaultItem = null; }
         if (tempVaultFile != null && tempVaultFile.exists()) tempVaultFile.delete();
         tempVaultFile = null;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (mMediaPlayer != null && mVideoLayout != null && !mMediaPlayer.getVLCVout().areViewsAttached()) {
+            mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+        }
     }
 
     @Override
@@ -1973,9 +2128,19 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+        if (!isBgPlay && !pip && !isChangingConfigurations() && mMediaPlayer != null && mMediaPlayer.getVLCVout().areViewsAttached()) {
+            mMediaPlayer.detachViews();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         playbackSeq++;
+        pendingPlayStartRun = null;
         volumeRampHandler.removeCallbacksAndMessages(null);
         handler.removeCallbacksAndMessages(null);
         playerBgExec.shutdownNow();
@@ -1988,7 +2153,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (mMediaPlayer != null) {
             mMediaPlayer.setVolume(0);
             mMediaPlayer.stop();
-            mMediaPlayer.detachViews();
+            mMediaPlayer.getVLCVout().removeCallback(vlcVoutCallback);
+            if (mMediaPlayer.getVLCVout().areViewsAttached()) {
+                mMediaPlayer.detachViews();
+            }
             mMediaPlayer.release();
             mMediaPlayer = null;
         }

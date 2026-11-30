@@ -66,7 +66,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private AppBarLayout appBarLayout;
-    private TextView tvTopTitle, tvEmpty, tvSelectedCount, tvAllFoldersDrop, tvResumeTitle, tvNavVideo, tvNavSettings, tvCountSummary, tvChipRecentlyAdded, btnEmptyAction;
+    private TextView tvTopTitle, tvEmpty, tvSelectedCount, tvAllFoldersDrop, tvResumeTitle, tvNavVideo, tvNavSettings, tvCountSummary, tvChipRecentlyAdded;
     private ImageView btnBackMain, ivBrandLogo, btnViewToggle, ivNavVideo, ivNavSettings;
     private SearchView searchView;
     private ProgressBar scanProgressBar;
@@ -119,7 +119,6 @@ public class MainActivity extends AppCompatActivity {
         recyclerView = findViewById(R.id.recyclerView);
         tvTopTitle = findViewById(R.id.tvTopTitle);
         tvEmpty = findViewById(R.id.tvEmpty);
-        btnEmptyAction = findViewById(R.id.btnEmptyAction);
         emptyContainer = findViewById(R.id.emptyContainer);
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvCountSummary = findViewById(R.id.tvCountSummary);
@@ -166,7 +165,6 @@ public class MainActivity extends AppCompatActivity {
             renderLocal();
         });
         findViewById(R.id.btnSort).setOnClickListener(v -> showSortSheet());
-        btnEmptyAction.setOnClickListener(v -> checkPerms());
         findViewById(R.id.btnSearch).setOnClickListener(v -> toggleSearch());
         findViewById(R.id.btnTopMore).setOnClickListener(this::showTopMoreMenu);
         tvAllFoldersDrop.setOnClickListener(v -> {
@@ -391,7 +389,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         applyCustomAccent();
         if (navMode == 0) {
-            fabResumePill.setVisibility(prefs.isShowResumeFab() && prefs.getHistoryPaths().length > 0 ? View.VISIBLE : View.GONE);
+            updateResumeFabVisibility();
         }
         if (hasPerm() && !libraryLoaded) {
             if (navMode == 0) updateLayoutManager();
@@ -651,7 +649,7 @@ public class MainActivity extends AppCompatActivity {
         subFilterBar.setVisibility(View.VISIBLE);
         tvAllFoldersDrop.setVisibility(isHome ? View.VISIBLE : View.GONE);
         tvAllFoldersDrop.setText(category == 1 ? "All videos  ▾" : "All folders  ▾");
-        fabResumePill.setVisibility(prefs.isShowResumeFab() && prefs.getHistoryPaths().length > 0 ? View.VISIBLE : View.GONE);
+        updateResumeFabVisibility();
         findViewById(R.id.btnSearch).setVisibility(isHome ? View.VISIBLE : View.GONE);
         findViewById(R.id.btnTopMore).setVisibility(View.VISIBLE);
 
@@ -752,7 +750,6 @@ public class MainActivity extends AppCompatActivity {
     private void attachFolderAdapter() {
         tvCountSummary.setText(filteredFolders.size() + (filteredFolders.size() == 1 ? " folder" : " folders"));
         tvEmpty.setText("No videos found on device");
-        btnEmptyAction.setVisibility(hasPerm() ? View.GONE : View.VISIBLE);
         emptyContainer.setVisibility(filteredFolders.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         recyclerView.setAdapter(new FolderAdapter(filteredFolders, prefs, prefs.isGridView(), new FolderAdapter.OnFolderClick() {
             @Override public void onClick(FolderItem f) { closeSearch(); openFolder = f; renderLocal(); }
@@ -765,7 +762,6 @@ public class MainActivity extends AppCompatActivity {
     private void attachVideoAdapter() {
         tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " video" : " videos"));
         tvEmpty.setText("No videos here yet");
-        btnEmptyAction.setVisibility(hasPerm() ? View.GONE : View.VISIBLE);
         emptyContainer.setVisibility(filteredVideos.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         recyclerView.setAdapter(new VideoAdapter(filteredVideos, selectedPaths, prefs, false, prefs.isGridView(), new VideoAdapter.OnVideoAction() {
             @Override public void onPlay(int pos) { if (pos >= 0 && pos < filteredVideos.size()) playList(filteredVideos, pos, false); }
@@ -1059,11 +1055,54 @@ public class MainActivity extends AppCompatActivity {
         startActivity(i);
     }
 
+    private void updateResumeFabVisibility() {
+        if (fabResumePill == null) return;
+        if (navMode != 0 || !prefs.isShowResumeFab()) {
+            fabResumePill.setVisibility(View.GONE);
+            return;
+        }
+        VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
+        fabResumePill.setVisibility(target != null ? View.VISIBLE : View.GONE);
+    }
+
+    private static int findVideoIndexByPath(ArrayList<VideoItem> list, String path) {
+        if (list == null || path == null) return -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (path.equals(list.get(i).path)) return i;
+        }
+        return -1;
+    }
+
     private void resumeLast() {
-        String[] hist = prefs.getHistoryPaths();
-        if (hist.length == 0) { Toast.makeText(this, "No recent video", Toast.LENGTH_SHORT).show(); return; }
-        for (VideoItem v : allVideos) if (v.path.equals(hist[0])) { ArrayList<VideoItem> s = new ArrayList<>(); s.add(v); playList(s, 0, false); return; }
-        Toast.makeText(this, "Last video unavailable", Toast.LENGTH_SHORT).show();
+        VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
+        if (target == null) {
+            Toast.makeText(this, openFolder != null ? "No recent video in this folder" : "No recent video", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (openFolder != null) {
+            int filteredIdx = findVideoIndexByPath(filteredVideos, target.path);
+            if (filteredIdx >= 0) {
+                playList(filteredVideos, filteredIdx, false);
+                return;
+            }
+            ArrayList<VideoItem> folderList = new ArrayList<>(openFolder.videos);
+            sortVideos(folderList);
+            int idx = Math.max(0, findVideoIndexByPath(folderList, target.path));
+            playList(folderList, idx, false);
+            return;
+        }
+        for (FolderItem f : allFolders) {
+            if (findVideoIndexByPath(f.videos, target.path) >= 0) {
+                ArrayList<VideoItem> folderList = new ArrayList<>(f.videos);
+                sortVideos(folderList);
+                int idx = Math.max(0, findVideoIndexByPath(folderList, target.path));
+                playList(folderList, idx, false);
+                return;
+            }
+        }
+        ArrayList<VideoItem> s = new ArrayList<>();
+        s.add(target);
+        playList(s, 0, false);
     }
 
     private void promptAllFiles() {

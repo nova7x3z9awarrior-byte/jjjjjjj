@@ -209,6 +209,60 @@ public class PrefsManager {
         return cur.isEmpty() ? new String[0] : cur.split("\\|\\|");
     }
 
+    public void setFolderLastVideo(String folderName, String path) {
+        if (folderName == null || folderName.isEmpty() || path == null || path.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(p.getString("folder_last_video", "{}"));
+            obj.put(folderName, path);
+            p.edit().putString("folder_last_video", obj.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public String getFolderLastVideo(String folderName) {
+        if (folderName == null || folderName.isEmpty()) return null;
+        try {
+            JSONObject obj = new JSONObject(p.getString("folder_last_video", "{}"));
+            String val = obj.optString(folderName, "");
+            return val.isEmpty() ? null : val;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public VideoItem resolveResumeTarget(FolderItem openFolder, java.util.List<VideoItem> allVideos) {
+        String folderPath = openFolder != null ? getFolderLastVideo(openFolder.name) : null;
+        return resolveResumeTarget(openFolder, folderPath, getHistoryPaths(), allVideos);
+    }
+
+    static VideoItem resolveResumeTarget(
+            FolderItem openFolder,
+            String folderLastPath,
+            String[] historyPaths,
+            java.util.List<VideoItem> allVideos) {
+        if (openFolder != null) {
+            if (folderLastPath != null) {
+                for (VideoItem v : openFolder.videos) {
+                    if (folderLastPath.equals(v.path)) return v;
+                }
+            }
+            if (historyPaths != null) {
+                for (String hp : historyPaths) {
+                    for (VideoItem v : openFolder.videos) {
+                        if (hp != null && hp.equals(v.path)) return v;
+                    }
+                }
+            }
+            return null;
+        }
+        if (allVideos == null || historyPaths == null) return null;
+        for (String hp : historyPaths) {
+            for (VideoItem v : allVideos) {
+                if (hp != null && hp.equals(v.path)) return v;
+            }
+        }
+        return null;
+    }
+
     public String getLastCrash() { return p.getString("last_crash", "No crashes recorded"); }
     public void resetAll() { p.edit().clear().apply(); }
 }
