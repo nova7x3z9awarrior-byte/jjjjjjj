@@ -26,22 +26,18 @@ class PlaybackLogicUnitTest {
     @Test
     fun seekCoordinator_coalescesRapidRepeatedSeeksWithoutFlooding() {
         val coord = SeekCoordinator()
-        // 2:00 -> 5:00 dispatches immediately
         val s1 = coord.requestSeek(300_000L, 600_000L, 1_000L, false)
         assertTrue(s1.dispatchNow)
         assertEquals(300_000L, s1.targetMs)
 
-        // Rapid seek to 3:30 during cooldown schedules one flush
         val s2 = coord.requestSeek(210_000L, 600_000L, 1_030L, false)
         assertFalse(s2.dispatchNow)
         assertTrue(s2.scheduleFlushDelayMs > 0L)
 
-        // Rapid seek back to 2:00 coalesces into same scheduled flush
         val s3 = coord.requestSeek(120_000L, 600_000L, 1_060L, true)
         assertFalse(s3.dispatchNow)
         assertEquals(0L, s3.scheduleFlushDelayMs)
 
-        // Scheduled flush dispatches only final 2:00 target
         val flushed = coord.popPendingFlush(1_120L)
         assertTrue(flushed.dispatchNow)
         assertEquals(120_000L, flushed.targetMs)
@@ -52,11 +48,9 @@ class PlaybackLogicUnitTest {
         val coord = SeekCoordinator()
         coord.requestSeek(300_000L, 600_000L, 2_000L, false)
 
-        // Old 2:00 TimeChanged event arrives shortly after seek -> ignored
         assertTrue(coord.shouldIgnoreTimeChanged(120_000L, 2_120L))
         assertEquals(300_000L, coord.getAnchorTime(120_000L, 2_120L))
 
-        // Decoder lands near 5:00 -> accepted and guard clears
         assertFalse(coord.shouldIgnoreTimeChanged(300_400L, 2_180L))
         assertFalse(coord.shouldIgnoreTimeChanged(300_650L, 2_430L))
     }
@@ -74,16 +68,131 @@ class PlaybackLogicUnitTest {
         val allVideos = listOf(a1, a2, b1, c1)
         val globalHistory = arrayOf(b1.path, a2.path)
 
-        // Inside FolderA, even though global last video is b1, FolderA resumes a2
         assertEquals(a2.path, PrefsManager.resolveResumeTarget(folderA, a2.path, globalHistory, allVideos)?.path)
-        // Inside FolderA with no folder-specific key yet, history fallback still restricts to FolderA
         assertEquals(a2.path, PrefsManager.resolveResumeTarget(folderA, null, globalHistory, allVideos)?.path)
-        // Inside FolderB, resumes b1
         assertEquals(b1.path, PrefsManager.resolveResumeTarget(folderB, b1.path, globalHistory, allVideos)?.path)
-        // Inside FolderC (no played videos), returns null instead of another folder's video
         assertNull(PrefsManager.resolveResumeTarget(folderC, null, globalHistory, allVideos))
-        // Outside folders (Home), returns globally last played b1
         assertEquals(b1.path, PrefsManager.resolveResumeTarget(null, null, globalHistory, allVideos)?.path)
+    }
+
+    @Test
+    fun decoderPolicy_picksHardwareFor1080pHevc10BitAndX264AndSwOnlyForTinySdClipsOrFilters() {
+        val hevc1080 = MediaProbeHelper.ProbeInfo().apply {
+            hasVideo = true
+            width = 1920
+            height = 1080
+            videoMime = "video/hevc"
+            videoProfile = android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
+        }
+        assertEquals(
+            MediaProbeHelper.DECODER_HW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, hevc1080, 120_000L, false)
+        )
+        // Even a short 5s 1080p x265 HEVC clip stays on HW
+        assertEquals(
+            MediaProbeHelper.DECODER_HW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, hevc1080, 5_000L, false)
+        )
+
+        val x264_1080 = MediaProbeHelper.ProbeInfo().apply {
+            hasVideo = true
+            width = 1920
+            height = 1080
+            videoMime = "video/avc"
+        }
+        assertEquals(
+            MediaProbeHelper.DECODER_HW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, x264_1080, 5_000L, false)
+        )
+
+        // Short SD non-HEVC clip uses SW to guarantee instant video frame display
+        val sdClip = MediaProbeHelper.ProbeInfo().apply {
+            hasVideo = true
+            width = 854
+            height = 480
+            videoMime = "video/avc"
+        }
+        assertEquals(
+            MediaProbeHelper.DECODER_SW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, sdClip, 6_000L, false)
+        )
+
+        // Active color/deinterlace filters force SW so software pipeline applies cleanly
+        assertEquals(
+            MediaProbeHelper.DECODER_SW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, x264_1080, 120_000L, true)
+        )
+
+        val audioOnly = MediaProbeHelper.ProbeInfo().apply {
+            hasVideo = false
+            hasAudio = true
+        }
+        assertEquals(
+            MediaProbeHelper.DECODER_SW,
+            MediaProbeHelper.resolveAutoDecoderDecision(MediaProbeHelper.DECODER_AUTO, audioOnly, 180_000L, false)
+        )
+    }
+
+    @Test
+    fun libraryScanner_sortsFiltersAndDeduplicatesCorrectly() {
+        val v1 = VideoItem().apply { title = "Alpha.mp4"; path = "/v/alpha.mp4"; duration = 45_000L; size = 40_000_000L; dateAdded = 100L; dateModified = 200L; width = 1280; height = 720 }
+        val v2 = VideoItem().apply { title = "Zeta_4K.mkv"; path = "/v/zeta.mkv"; duration = 1_800_000L; size = 900_000_000L; dateAdded = 300L; dateModified = 150L; width = 3840; height = 2160 }
+        val a1 = VideoItem().apply { title = "Track.flac"; path = "/a/track.flac"; duration = 220_000L; size = 35_000_000L; dateAdded = 250L; dateModified = 250L; isAudioOnly = true }
+
+        val list = arrayListOf(v2, a1, v1)
+        MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_NAME, true, null)
+        assertEquals(listOf("Alpha.mp4", "Track.flac", "Zeta_4K.mkv"), list.map { it.title })
+
+        MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_DURATION, false, null)
+        assertEquals(listOf("Zeta_4K.mkv", "Track.flac", "Alpha.mp4"), list.map { it.title })
+
+        MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_DATE_MOD, false, null)
+        assertEquals(listOf("Track.flac", "Alpha.mp4", "Zeta_4K.mkv"), list.map { it.title })
+
+        val specAudio = MediaLibraryScanner.FilterSpec().apply { mediaType = MediaLibraryScanner.FILTER_TYPE_AUDIO }
+        val audioFiltered = MediaLibraryScanner.filterVideos(list, "", specAudio)
+        assertEquals(listOf("Track.flac"), audioFiltered.map { it.title })
+
+        val spec4k = MediaLibraryScanner.FilterSpec().apply {
+            resolutionBucket = MediaLibraryScanner.FILTER_RES_4K
+            minSizeBytes = 200L * 1024 * 1024
+        }
+        val fourKFiltered = MediaLibraryScanner.filterVideos(list, "zeta", spec4k)
+        assertEquals(listOf("Zeta_4K.mkv"), fourKFiltered.map { it.title })
+
+        assertEquals("ns:clip.mp4:1024", MediaLibraryScanner.dedupKey("content://tree/doc/clip.mp4", "Clip.mp4", 1024L))
+    }
+
+    @Test
+    fun playlistHolder_movesAndRemovesItemsWhilePreservingCurrentIndex() {
+        val i0 = VideoItem().apply { path = "p0"; title = "0" }
+        val i1 = VideoItem().apply { path = "p1"; title = "1" }
+        val i2 = VideoItem().apply { path = "p2"; title = "2" }
+        PlaylistHolder.currentList = arrayListOf(i0, i1, i2)
+        PlaylistHolder.currentIndex = 1 // i1
+
+        assertTrue(PlaylistHolder.moveItem(2, 0)) // [i2, i0, i1]
+        assertEquals(2, PlaylistHolder.currentIndex)
+        assertEquals("p1", PlaylistHolder.currentList[PlaylistHolder.currentIndex].path)
+
+        assertTrue(PlaylistHolder.removeItem(0)) // removes i2 -> [i0, i1]
+        assertEquals(1, PlaylistHolder.currentIndex)
+        assertEquals("p1", PlaylistHolder.currentList[PlaylistHolder.currentIndex].path)
+    }
+
+    @Test
+    fun bookmarksJson_roundTripsCleanly() {
+        val orig = listOf(
+            BookmarkItem(12_500L, "Intro", 1000L),
+            BookmarkItem(94_000L, "Action Scene", 2000L)
+        )
+        val json = PrefsManager.serializeBookmarksJson(orig)
+        val parsed = PrefsManager.parseBookmarksJson(json)
+        assertEquals(2, parsed.size)
+        assertEquals(12_500L, parsed[0].positionMs)
+        assertEquals("Intro", parsed[0].label)
+        assertEquals(94_000L, parsed[1].positionMs)
+        assertEquals("Action Scene", parsed[1].label)
     }
 
     @Test
@@ -109,7 +218,7 @@ class PlaybackLogicUnitTest {
     }
 
     @Test
-    fun manifest_retainsMainActivityConfigChangesToPreserveScrollAcrossOrientationChanges() {
+    fun manifest_retainsMainActivityConfigChangesAndStaysStrictlyOffline() {
         val manifestFile = listOf(
             File("src/main/AndroidManifest.xml"),
             File("app/src/main/AndroidManifest.xml")
@@ -117,5 +226,7 @@ class PlaybackLogicUnitTest {
         val xml = manifestFile.readText()
         assertTrue(xml.contains(".MainActivity"))
         assertTrue(xml.contains("android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden\""))
+        assertTrue(xml.contains("READ_MEDIA_AUDIO"))
+        assertFalse(xml.contains("android.permission.INTERNET"))
     }
 }

@@ -2,8 +2,11 @@ package com.nexaplay.video;
 
 import android.app.Dialog;
 import android.app.PictureInPictureParams;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -14,8 +17,13 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.MediaMetadataRetriever;
+import android.media.AudioTrack;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -47,8 +55,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RelativeLayout;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
@@ -63,6 +71,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.interfaces.IVLCVout;
 import org.videolan.libvlc.util.VLCVideoLayout;
 import java.io.File;
@@ -75,39 +84,61 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class PlayerActivity extends AppCompatActivity {
+public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHelper.Host {
     private LibVLC mLibVLC;
     private MediaPlayer mMediaPlayer;
+    private IMedia mCurrentMedia;
     private VLCVideoLayout mVideoLayout;
     private PrefsManager prefs;
     private VaultManager vaultManager;
 
     private RelativeLayout controlsOverlay, lockOverlay;
-    private LinearLayout topArea, topHudPill, seekHudContainer;
+    private LinearLayout topArea, topHudPill, seekHudContainer, audioStageOverlay;
     private View nightOverlay;
     private TextView tvTitle, tvCurrentTime, tvRemainingTime, tvGestureHud, tvFastBadge, tvAbBadge;
     private TextView tvTopHudPercent, tvSeekTarget, tvSeekDelta, tvLeftSeekHud, tvRightSeekHud;
-    private ImageView btnPlayPause, btnLockScreen, btnUnlock, ivTopHudIcon, btnBgPlay, btnMute;
+    private TextView tvAudioStageTitle, tvAudioStageMeta;
+    private ImageView btnPlayPause, btnLockScreen, btnUnlock, ivTopHudIcon, btnBgPlay, btnMute, ivAudioStageIcon;
     private SeekBar seekBar;
 
     private boolean isLocked = false, kidsLock = false, isBgPlay = false, isNightMode = false, isMirrored = false;
-    private boolean isMuted = false, audioManagerMutedByUs = false, isDraggingSeek = false, isLongPressing = false, pendingResumeApplied = false, sleepAtEnd = false;
+    private boolean isMuted = false, isDraggingSeek = false, isLongPressing = false, pendingResumeApplied = false;
+    private boolean sleepAtEnd = false, sleepAtQueueEnd = false;
     private boolean isModalOpen = false, hasStartedPlayback = false, volumeRampDone = false, surfacesCreated = false;
+    private boolean audioTrackWarmedUp = false, voutReceived = false, fallbackAttempted = false, autoLangApplied = false;
     private int modalToken = 0;
     private long pendingResumeMs = 0, abPointA = -1, abPointB = -1, audioDelayMs = 0, subDelayMs = 0, totalLen = 0;
-    private long lastSwitchAtMs = 0;
-    private long dblTapAccumMs = 0, dblTapExpireAt = 0;
-    private int dblTapDir = 0, savedStreamVolume = -1, playbackSeq = 0;
-    private int decoderMode, repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0;
+    private long lastSwitchAtMs = 0, dblTapAccumMs = 0, dblTapExpireAt = 0;
+    private int dblTapDir = 0, playbackSeq = 0, audioSessionId = 0;
+    private int decoderMode = 0, activeDecoder = 0, repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0, videoRotationDeg = 0;
     private float zoomScale = 1.0f, currentSpeed = 1.0f;
     private File tempVaultFile = null, tempSubFile = null, tempIntentVideoFile = null;
     private VideoItem activeVaultItem = null;
+    private MediaProbeHelper.ProbeInfo currentProbe = null;
+
     private AudioManager.OnAudioFocusChangeListener focusListener;
+    private MediaSession mediaSession;
+    private boolean noisyReceiverRegistered = false;
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent != null ? intent.getAction() : null)) {
+                if (prefs != null && prefs.isPauseOnNoisy() && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+                    mMediaPlayer.pause();
+                    if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
+                    updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                    showHud("Headphones disconnected — Paused");
+                }
+            }
+        }
+    };
+
     private final ExecutorService playerBgExec = Executors.newSingleThreadExecutor();
     private final Handler volumeRampHandler = new Handler(Looper.getMainLooper());
     private final SeekCoordinator seekCoordinator = new SeekCoordinator();
     private Runnable pendingPlayStartRun = null;
     private final Runnable seekFlushRun = this::flushPendingSeek;
+    private final Runnable hwFallbackWatchdogRun = this::checkHwFallbackWatchdog;
+
     private final IVLCVout.Callback vlcVoutCallback = new IVLCVout.Callback() {
         @Override public void onSurfacesCreated(IVLCVout vlcVout) {
             surfacesCreated = true;
@@ -145,8 +176,17 @@ public class PlayerActivity extends AppCompatActivity {
         }
     };
     private final Runnable sleepStopRun = () -> {
-        if (mMediaPlayer != null) mMediaPlayer.pause();
-        finish();
+        if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+            mMediaPlayer.pause();
+        }
+        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
+        if (prefs != null && prefs.getSleepTimerAction() == 1) {
+            finish();
+        } else {
+            showHud("Sleep Timer Paused Playback");
+            showControls();
+        }
     };
 
     @Override
@@ -163,10 +203,20 @@ public class PlayerActivity extends AppCompatActivity {
         prefs = new PrefsManager(this);
         vaultManager = new VaultManager(this);
         decoderMode = prefs.getDecoderMode();
+        volumeBoost = prefs.getDefaultVolumeBoost();
+        eqPresetIndex = prefs.getEqPresetIndex();
         isBgPlay = prefs.isBgAudioDefault() || PlaylistHolder.startInBg;
         currentSpeed = prefs.getDefaultSpeed();
+        if (prefs.isKidLockDefault()) {
+            isLocked = true;
+            kidsLock = true;
+        }
 
         mVideoLayout = findViewById(R.id.vlcVideoLayout);
+        audioStageOverlay = findViewById(R.id.audioStageOverlay);
+        ivAudioStageIcon = findViewById(R.id.ivAudioStageIcon);
+        tvAudioStageTitle = findViewById(R.id.tvAudioStageTitle);
+        tvAudioStageMeta = findViewById(R.id.tvAudioStageMeta);
         nightOverlay = findViewById(R.id.nightOverlay);
         controlsOverlay = findViewById(R.id.controlsOverlay);
         lockOverlay = findViewById(R.id.lockOverlay);
@@ -195,10 +245,9 @@ public class PlayerActivity extends AppCompatActivity {
         int ac = prefs.getAccentColor();
         tvFastBadge.setTextColor(ac);
         tvAbBadge.setTextColor(ac);
-        if (prefs.getAccentIndex() > 0) {
-            seekBar.setProgressTintList(ColorStateList.valueOf(ac));
-            seekBar.setThumbTintList(ColorStateList.valueOf(ac));
-        }
+        if (ivAudioStageIcon != null) ivAudioStageIcon.setImageTintList(ColorStateList.valueOf(ac));
+        seekBar.setProgressTintList(ColorStateList.valueOf(ac));
+        seekBar.setThumbTintList(ColorStateList.valueOf(ac));
 
         WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (ic != null) {
@@ -229,20 +278,158 @@ public class PlayerActivity extends AppCompatActivity {
         });
         showSystemBars();
 
+        initAudioSessionAndWarmup();
         handleLaunchIntent(getIntent());
 
+        if (!createVlcEngine()) {
+            finish();
+            return;
+        }
+
+        setupMediaSession();
+        registerNoisyReceiver();
+        updateBgPlayTint();
+        setupButtons();
+        setupGestures();
+
+        if (prefs.isAudioFocus()) {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) {
+                focusListener = fc -> {
+                    if (fc == AudioManager.AUDIOFOCUS_LOSS && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+                        mMediaPlayer.pause();
+                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                    }
+                };
+                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+        }
+
+        if (isLocked) {
+            controlsOverlay.setVisibility(View.GONE);
+            hideSystemUI();
+            showUnlockBtnTemporarily();
+        }
+
+        playCurrentIndex();
+    }
+
+    private void initAudioSessionAndWarmup() {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am != null && audioSessionId <= 0) {
+            try {
+                audioSessionId = am.generateAudioSessionId();
+            } catch (Exception ignored) {
+                audioSessionId = 0;
+            }
+        }
+        if (prefs.getAudioOutputMode() != 1 && !audioTrackWarmedUp) {
+            audioTrackWarmedUp = true;
+            final int sid = audioSessionId;
+            playerBgExec.execute(() -> warmUpAudioTrackSilent(sid));
+        }
+    }
+
+    /**
+     * Eliminates the hardware DSP / AudioTrack initialization click ("thak") on Android devices
+     * by pre-warming the audio session with 140ms of zero PCM before LibVLC renders real audio.
+     */
+    private static void warmUpAudioTrackSilent(int sessionId) {
+        AudioTrack track = null;
         try {
-            ArrayList<String> opts = new ArrayList<>();
+            int sampleRate = 48000;
+            int minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+            int bufSize = Math.max(minBuf, sampleRate * 4 / 10);
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build();
+            AudioFormat fmt = new AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build();
+            AudioTrack.Builder tb = new AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(fmt)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufSize);
+            if (sessionId > 0) tb.setSessionId(sessionId);
+            track = tb.build();
+            if (track.getState() == AudioTrack.STATE_INITIALIZED) {
+                byte[] silence = new byte[Math.min(bufSize, 26880)];
+                track.setVolume(0f);
+                track.play();
+                track.write(silence, 0, silence.length);
+                track.stop();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (track != null) {
+                try { track.release(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private ArrayList<String> buildLibVlcOptions() {
+        ArrayList<String> opts = new ArrayList<>();
+        int aout = prefs.getAudioOutputMode();
+        if (aout == 1) {
             opts.add("--aout=opensles");
-            opts.add("--file-caching=250");
-            opts.add("--network-caching=800");
-            opts.add("--input-fast-seek");
-            opts.add("--no-stats");
-            opts.add("--no-video-title-show");
-            opts.add("--freetype-fontsize=" + prefs.getSubSize());
-            opts.add("--subsdec-encoding=" + prefs.getSubEncoding());
-            if (prefs.isStereoMono()) opts.add("--stereo-mode=4");
-            mLibVLC = new LibVLC(this, opts);
+        } else {
+            opts.add("--aout=android_audiotrack");
+            if (audioSessionId > 0) {
+                opts.add("--audiotrack-session-id=" + audioSessionId);
+            }
+        }
+        opts.add("--file-caching=450");
+        opts.add("--network-caching=800");
+        opts.add("--input-fast-seek");
+        opts.add("--no-stats");
+        opts.add("--no-video-title-show");
+        opts.add("--subsdec-encoding=" + prefs.getSubEncoding());
+        if (prefs.isStereoMono()) opts.add("--stereo-mode=4");
+
+        // Subtitle Styling
+        opts.add("--freetype-fontsize=" + prefs.getSubSize());
+        opts.add("--freetype-color=" + prefs.getSubColor());
+        opts.add("--freetype-background-color=0");
+        opts.add("--freetype-background-opacity=" + prefs.getSubBgOpacity());
+        opts.add("--freetype-outline-thickness=" + prefs.getSubOutlineThickness());
+        opts.add("--freetype-shadow-opacity=" + (prefs.isSubShadowEnabled() ? 160 : 0));
+        if (prefs.isSubBold()) opts.add("--freetype-bold");
+        opts.add("--sub-margin=" + prefs.getSubBottomMargin());
+
+        // Preferred Languages
+        String alang = prefs.getPreferredAudioLang().trim();
+        if (!alang.isEmpty()) opts.add("--audio-language=" + alang);
+        String slang = prefs.getPreferredSubLang().trim();
+        if (!slang.isEmpty()) opts.add("--sub-language=" + slang);
+
+        // Video Filters (only attached when user requests non-default adjustments / deinterlace)
+        boolean hasColor = Math.abs(prefs.getVideoBrightness() - 1.0f) > 0.02f
+                || Math.abs(prefs.getVideoContrast() - 1.0f) > 0.02f
+                || Math.abs(prefs.getVideoSaturation() - 1.0f) > 0.02f
+                || Math.abs(prefs.getVideoHue()) > 1.0f
+                || Math.abs(prefs.getVideoGamma() - 1.0f) > 0.02f;
+        if (hasColor) {
+            opts.add("--video-filter=adjust");
+            opts.add("--brightness=" + String.format(Locale.US, "%.2f", prefs.getVideoBrightness()));
+            opts.add("--contrast=" + String.format(Locale.US, "%.2f", prefs.getVideoContrast()));
+            opts.add("--saturation=" + String.format(Locale.US, "%.2f", prefs.getVideoSaturation()));
+            opts.add("--hue=" + String.format(Locale.US, "%.0f", prefs.getVideoHue()));
+            opts.add("--gamma=" + String.format(Locale.US, "%.2f", prefs.getVideoGamma()));
+        }
+        int deint = prefs.getDeinterlaceMode();
+        if (deint == 1) opts.add("--deinterlace=-1");
+        else if (deint == 2) opts.add("--deinterlace=1");
+        return opts;
+    }
+
+    private boolean createVlcEngine() {
+        try {
+            mLibVLC = new LibVLC(this, buildLibVlcOptions());
             mMediaPlayer = new MediaPlayer(mLibVLC);
             mMediaPlayer.getVLCVout().addCallback(vlcVoutCallback);
             mMediaPlayer.attachViews(mVideoLayout, null, true, false);
@@ -254,38 +441,136 @@ public class PlayerActivity extends AppCompatActivity {
                             mMediaPlayer.getVLCVout().setWindowSize(newW, newH);
                         }
                         mMediaPlayer.updateVideoSurfaces();
-                        if (ratioMode == 5 && newW > 0 && newH > 0) {
+                        if (ratioMode == 7 && newW > 0 && newH > 0) {
                             mMediaPlayer.setAspectRatio(newW + ":" + newH);
                         }
+                        applyVideoTransform();
                     }
                     if (pendingPlayStartRun != null) {
                         pendingPlayStartRun.run();
                     }
                 }
             });
+            return true;
         } catch (Throwable t) {
             Toast.makeText(this, "Player error: " + t.getMessage(), Toast.LENGTH_LONG).show();
+            return false;
+        }
+    }
+
+    private void rebuildLibVlcAndResume(String hudNotice) {
+        if (PlaylistHolder.currentList == null || PlaylistHolder.currentList.isEmpty()) return;
+        long savedPos = mMediaPlayer != null
+                ? seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime())
+                : 0L;
+        playbackSeq++;
+        pendingPlayStartRun = null;
+        surfacesCreated = false;
+        handler.removeCallbacks(hwFallbackWatchdogRun);
+        volumeRampHandler.removeCallbacksAndMessages(null);
+
+        try {
+            if (mMediaPlayer != null) {
+                mMediaPlayer.setVolume(0);
+                mMediaPlayer.stop();
+                mMediaPlayer.getVLCVout().removeCallback(vlcVoutCallback);
+                if (mMediaPlayer.getVLCVout().areViewsAttached()) {
+                    mMediaPlayer.detachViews();
+                }
+                mMediaPlayer.release();
+                mMediaPlayer = null;
+            }
+            if (mCurrentMedia != null) {
+                mCurrentMedia.release();
+                mCurrentMedia = null;
+            }
+            if (mLibVLC != null) {
+                mLibVLC.release();
+                mLibVLC = null;
+            }
+        } catch (Exception ignored) {}
+        hasStartedPlayback = false;
+        if (!createVlcEngine()) {
             finish();
             return;
         }
-
-        updateBgPlayTint();
-        setupButtons();
-        setupGestures();
-
-        if (prefs.isAudioFocus()) {
-            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (am != null) {
-                focusListener = fc -> {
-                    if (fc == AudioManager.AUDIOFOCUS_LOSS && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                        mMediaPlayer.pause();
-                    }
-                };
-                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-            }
+        VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+        if (savedPos > 1000L && !cur.isVaultItem && cur.path != null) {
+            prefs.savePosition(cur.path, savedPos);
         }
-
         playCurrentIndex();
+        if (savedPos > 1000L) {
+            pendingResumeMs = savedPos;
+            pendingResumeApplied = false;
+        }
+        if (hudNotice != null && !hudNotice.isEmpty()) showHud(hudNotice);
+    }
+
+    private void setupMediaSession() {
+        try {
+            mediaSession = new MediaSession(this, "SuiiPlayerSession");
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override public void onPlay() {
+                    if (mMediaPlayer != null && !mMediaPlayer.isPlaying()) {
+                        mMediaPlayer.play();
+                        btnPlayPause.setImageResource(R.drawable.ic_pause);
+                        updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                    }
+                }
+                @Override public void onPause() {
+                    if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+                        mMediaPlayer.pause();
+                        btnPlayPause.setImageResource(R.drawable.ic_play);
+                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                    }
+                }
+                @Override public void onSkipToNext() { switchNextVideo(); }
+                @Override public void onSkipToPrevious() { switchPrevVideo(); }
+                @Override public void onFastForward() { stepSeekBy(prefs.getSeekSec() * 1000L); }
+                @Override public void onRewind() { stepSeekBy(-prefs.getSeekSec() * 1000L); }
+                @Override public void onSeekTo(long pos) { seekToPosition(pos); }
+            });
+            mediaSession.setActive(true);
+        } catch (Exception ignored) {}
+    }
+
+    private void updateMediaSessionState(int state) {
+        if (mediaSession == null) return;
+        try {
+            long pos = mMediaPlayer != null ? Math.max(0L, mMediaPlayer.getTime()) : 0L;
+            PlaybackState ps = new PlaybackState.Builder()
+                    .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                            | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                            | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SEEK_TO)
+                    .setState(state, pos, currentSpeed)
+                    .build();
+            mediaSession.setPlaybackState(ps);
+        } catch (Exception ignored) {}
+    }
+
+    private void updateMediaSessionMetadata(VideoItem item) {
+        if (mediaSession == null || item == null) return;
+        try {
+            MediaMetadata md = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, item.title != null ? item.title : "Media")
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, item.folderName != null ? item.folderName : "Suii Player")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(totalLen, item.duration))
+                    .build();
+            mediaSession.setMetadata(md);
+        } catch (Exception ignored) {}
+    }
+
+    private void registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return;
+        try {
+            IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(noisyReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(noisyReceiver, f);
+            }
+            noisyReceiverRegistered = true;
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -302,8 +587,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && data != null) {
             VideoItem ext = new VideoItem();
             ext.title = resolveDisplayName(data);
+            String type = intent.getType();
+            if (type != null && type.startsWith("audio/")) ext.isAudioOnly = true;
             if ("content".equalsIgnoreCase(data.getScheme())) {
-                File copied = copyUriToCache(data, "ext_vid_" + System.currentTimeMillis() + ".mp4");
+                File copied = copyUriToCache(data, "ext_media_" + System.currentTimeMillis() + "_" + ext.title);
                 if (copied != null) {
                     if (tempIntentVideoFile != null && tempIntentVideoFile.exists()) tempIntentVideoFile.delete();
                     tempIntentVideoFile = copied;
@@ -336,11 +623,11 @@ public class PlayerActivity extends AppCompatActivity {
             }
         } catch (Exception ignored) {}
         String last = uri.getLastPathSegment();
-        return last != null && !last.isEmpty() ? last : "Video";
+        return last != null && !last.isEmpty() ? last : "Media";
     }
 
     private File copyUriToCache(Uri uri, String fileName) {
-        File out = new File(getCacheDir(), fileName);
+        File out = new File(getCacheDir(), fileName.replaceAll("[^a-zA-Z0-9._-]", "_"));
         try (InputStream in = getContentResolver().openInputStream(uri); FileOutputStream fos = new FileOutputStream(out)) {
             if (in == null) return null;
             byte[] buf = new byte[65536];
@@ -388,8 +675,17 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         final int target = volumeBoost;
-        final float[] curve = {0.04f, 0.10f, 0.18f, 0.28f, 0.40f, 0.54f, 0.68f, 0.82f, 0.92f, 1.0f};
-        final int[] delays = {45, 58, 71, 84, 97, 110, 123, 136, 150, 165};
+        if (!prefs.isStartupFadeEnabled()) {
+            volumeRampHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted) {
+                    mMediaPlayer.setVolume(target);
+                }
+            }, 75L);
+            return;
+        }
+        // Hold silent past initial audio frame decode (75ms), then cubic ramp up to target (155ms total)
+        final float[] curve = {0.03f, 0.08f, 0.16f, 0.27f, 0.42f, 0.58f, 0.74f, 0.88f, 0.96f, 1.0f};
+        final int[] delays = {75, 90, 106, 122, 139, 156, 174, 192, 210, 230};
         for (int i = 0; i < curve.length; i++) {
             final int v = Math.round(target * curve[i]);
             volumeRampHandler.postDelayed(() -> {
@@ -405,48 +701,24 @@ public class PlayerActivity extends AppCompatActivity {
         if (mMediaPlayer != null) {
             mMediaPlayer.setVolume(isMuted ? 0 : volumeBoost);
         }
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am != null) {
-            if (isMuted) {
-                if (!audioManagerMutedByUs) {
-                    savedStreamVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
-                    } else {
-                        am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
-                    }
-                    audioManagerMutedByUs = true;
-                }
-            } else {
-                restoreSystemMuteIfNeeded();
-            }
-        }
         syncMuteUiOnly();
-    }
-
-    private void restoreSystemMuteIfNeeded() {
-        if (!audioManagerMutedByUs) return;
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
-            } else if (savedStreamVolume >= 0) {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, savedStreamVolume, 0);
-            }
-        }
-        audioManagerMutedByUs = false;
-        savedStreamVolume = -1;
     }
 
     private String resolveFolderName(VideoItem item) {
         if (item == null) return null;
         if (item.folderName != null && !item.folderName.isEmpty()) return item.folderName;
-        if (item.path == null || item.path.startsWith("content://") || item.path.startsWith("http")) return null;
+        if (item.path == null || item.path.startsWith("content://")) return null;
         File parent = new File(item.path).getParentFile();
         return parent != null ? parent.getName() : null;
     }
 
     private Boolean applyResolvedOrientation(VideoItem item) {
+        if (item != null && item.isAudioOnly) {
+            if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+            return null;
+        }
         int om = prefs.getOrientationMode();
         if (om == 1) {
             if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
@@ -479,45 +751,26 @@ public class PlayerActivity extends AppCompatActivity {
         return null;
     }
 
-    private void populateMetadataBlocking(String filePath, VideoItem item) {
-        if (filePath == null || item == null) return;
-        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-        try {
-            if (filePath.startsWith("content://")) {
-                mmr.setDataSource(PlayerActivity.this, Uri.parse(filePath));
-            } else {
-                mmr.setDataSource(filePath);
-            }
-            String sw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
-            String sh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-            String rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
-            String sdur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            int w = 0, h = 0;
-            if (sw != null && sh != null) {
-                w = Integer.parseInt(sw.trim());
-                h = Integer.parseInt(sh.trim());
-            }
-            if (rot != null) {
-                int deg = Math.abs(Integer.parseInt(rot.trim())) % 360;
-                if (deg == 90 || deg == 270) {
-                    int tmp = w;
-                    w = h;
-                    h = tmp;
-                }
-            }
-            if (w > 0 && h > 0) {
-                item.width = w;
-                item.height = h;
-            }
-            if (sdur != null && item.duration <= 0L) {
-                long d = Long.parseLong(sdur.trim());
-                if (d > 0L) item.duration = d;
-            }
-        } catch (Exception ignored) {
-        } finally {
-            try { mmr.release(); } catch (Exception ignored) {}
+    private void updateAudioStageUi(VideoItem item, MediaProbeHelper.ProbeInfo probe) {
+        boolean audioOnly = (item != null && item.isAudioOnly) || (probe != null && probe.isAudioOnly());
+        if (audioStageOverlay == null) return;
+        if (!audioOnly) {
+            audioStageOverlay.setVisibility(View.GONE);
+            return;
         }
-        item.orientationVerified = true;
+        audioStageOverlay.setVisibility(View.VISIBLE);
+        tvAudioStageTitle.setText(item != null && item.title != null ? item.title : "Audio Track");
+        StringBuilder meta = new StringBuilder();
+        String ac = probe != null && !probe.audioCodec.isEmpty() ? probe.audioCodec
+                : (item != null && item.audioCodec != null && !item.audioCodec.isEmpty() ? item.audioCodec : "Audio");
+        meta.append(ac);
+        int sr = probe != null && probe.audioSampleRate > 0 ? probe.audioSampleRate : (item != null ? item.audioSampleRate : 0);
+        int ch = probe != null && probe.audioChannels > 0 ? probe.audioChannels : (item != null ? item.audioChannels : 0);
+        int br = probe != null && probe.bitrate > 0 ? probe.bitrate : (item != null ? item.bitrate : 0);
+        if (sr > 0) meta.append(" • ").append(String.format(Locale.US, "%.1f kHz", sr / 1000f));
+        if (ch > 0) meta.append(" • ").append(ch == 2 ? "Stereo" : ch == 1 ? "Mono" : (ch + "ch"));
+        if (br > 0) meta.append(" • ").append(br / 1000).append(" kbps");
+        tvAudioStageMeta.setText(meta.toString());
     }
 
     private void hideSystemUI() {
@@ -556,7 +809,8 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    private int beginModal() {
+    @Override
+    public int beginModal() {
         handler.removeCallbacks(hideRun);
         handler.removeCallbacks(hideHudRun);
         isModalOpen = true;
@@ -570,7 +824,8 @@ public class PlayerActivity extends AppCompatActivity {
         return ++modalToken;
     }
 
-    private void endModal(int token) {
+    @Override
+    public void endModal(int token) {
         if (token != modalToken) return;
         isModalOpen = false;
         if (isFinishing() || isDestroyed()) return;
@@ -586,16 +841,27 @@ public class PlayerActivity extends AppCompatActivity {
         if (PlaylistHolder.currentList == null || PlaylistHolder.currentList.isEmpty()) { finish(); return; }
         if (PlaylistHolder.currentIndex < 0) PlaylistHolder.currentIndex = 0;
         if (PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) PlaylistHolder.currentIndex = 0;
+
         final int seq = ++playbackSeq;
         pendingPlayStartRun = null;
         handler.removeCallbacks(seekFlushRun);
+        handler.removeCallbacks(hwFallbackWatchdogRun);
         seekCoordinator.reset();
+
+        voutReceived = false;
+        fallbackAttempted = false;
+        autoLangApplied = false;
+        currentProbe = null;
+        videoRotationDeg = 0;
+        isMirrored = false;
+        zoomScale = 1.0f;
+        applyVideoTransform();
+
         VideoItem item = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
         PlaylistHolder.lastPlayedPath = item.path;
-        tvTitle.setText(item.title != null ? item.title : "Video");
+        tvTitle.setText(item.title != null ? item.title : "Media");
         abPointA = -1;
         abPointB = -1;
-        zoomScale = 1.0f;
         dblTapExpireAt = 0;
         seekHudContainer.setVisibility(View.GONE);
         seekBar.setProgress(0);
@@ -605,12 +871,15 @@ public class PlayerActivity extends AppCompatActivity {
         tvRemainingTime.setText(formatEndTime(0, totalLen));
         updateAbBadge();
         cleanupVaultPlay();
+        updateAudioStageUi(item, null);
+
         if (!item.isVaultItem && item.path != null) {
             prefs.addHistory(item.path, item.title);
             String folderKey = resolveFolderName(item);
             if (folderKey != null) prefs.setFolderLastVideo(folderKey, item.path);
             prefs.markWatched(item.path);
         }
+
         if (item.isVaultItem) {
             LinearLayout waitBox = new LinearLayout(this);
             waitBox.setOrientation(LinearLayout.HORIZONTAL);
@@ -620,18 +889,18 @@ public class PlayerActivity extends AppCompatActivity {
             ProgressBar pb = new ProgressBar(this);
             waitBox.addView(pb, new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28)));
             TextView msg = new TextView(this);
-            msg.setText("Preparing private video...");
+            msg.setText("Preparing private media...");
             msg.setTextColor(0xFFF3F4F6);
             msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             msg.setPadding(UiHelper.dp(this, 16), 0, 0, 0);
             waitBox.addView(msg);
             AlertDialog waitDlg = UiHelper.showDialog(
-                    UiHelper.dialogBuilder(this).setTitle("Opening Vault Video").setView(waitBox).setCancelable(false));
+                    UiHelper.dialogBuilder(this).setTitle("Opening Vault Item").setView(waitBox).setCancelable(false));
             playerBgExec.execute(() -> {
                 File f = vaultManager.getPlayableFile(item);
-                if (f != null && f.exists() && (item.width <= 0 || item.height <= 0 || item.duration <= 0)) {
-                    populateMetadataBlocking(f.getAbsolutePath(), item);
-                }
+                MediaProbeHelper.ProbeInfo probe = (f != null && f.exists())
+                        ? MediaProbeHelper.probeMedia(this, f.getAbsolutePath()) : null;
+                applyProbeToItem(item, probe);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || seq != playbackSeq) {
                         if (waitDlg.isShowing()) waitDlg.dismiss();
@@ -641,8 +910,10 @@ public class PlayerActivity extends AppCompatActivity {
                     if (f != null && f.exists()) {
                         activeVaultItem = item;
                         if (f.getAbsolutePath().contains("/cache/")) tempVaultFile = f;
+                        currentProbe = probe;
+                        updateAudioStageUi(item, probe);
                         Boolean desiredPortrait = applyResolvedOrientation(item);
-                        startMedia(f.getAbsolutePath(), item.path, item, seq, desiredPortrait);
+                        startMedia(f.getAbsolutePath(), item.path, item, probe, seq, desiredPortrait, null);
                     } else {
                         Toast.makeText(this, "Decryption failed", Toast.LENGTH_SHORT).show();
                         finish();
@@ -650,40 +921,57 @@ public class PlayerActivity extends AppCompatActivity {
                 });
             });
         } else if (item.path != null) {
-            boolean needsMetadataProbe = !item.isNetworkItem && (item.width <= 0 || item.height <= 0 || item.duration <= 0L);
-            if (!needsMetadataProbe) {
-                Boolean desiredPortrait = applyResolvedOrientation(item);
-                startMedia(item.path, item.path, item, seq, desiredPortrait);
-            } else {
-                playerBgExec.execute(() -> {
-                    populateMetadataBlocking(item.path, item);
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
-                        if (item.duration > 0L) {
-                            totalLen = item.duration;
-                            seekBar.setMax((int) Math.max(1000L, item.duration));
-                            tvRemainingTime.setText(formatEndTime(0, totalLen));
-                        }
-                        Boolean desiredPortrait = applyResolvedOrientation(item);
-                        startMedia(item.path, item.path, item, seq, desiredPortrait);
-                    });
+            playerBgExec.execute(() -> {
+                MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
+                applyProbeToItem(item, probe);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                    currentProbe = probe;
+                    if (item.duration > 0L) {
+                        totalLen = item.duration;
+                        seekBar.setMax((int) Math.max(1000L, item.duration));
+                        tvRemainingTime.setText(formatEndTime(0, totalLen));
+                    }
+                    updateAudioStageUi(item, probe);
+                    updateMediaSessionMetadata(item);
+                    Boolean desiredPortrait = applyResolvedOrientation(item);
+                    startMedia(item.path, item.path, item, probe, seq, desiredPortrait, null);
                 });
-            }
+            });
         } else {
             finish();
         }
     }
 
-    private boolean hasValidSurfaceView(View v) {
-        return findVideoSurfaceView(v) != null;
+    private static void applyProbeToItem(VideoItem item, @Nullable MediaProbeHelper.ProbeInfo probe) {
+        if (item == null || probe == null) return;
+        if (probe.width > 0 && probe.height > 0) {
+            item.width = probe.width;
+            item.height = probe.height;
+        }
+        if (probe.durationMs > 0L && item.duration <= 0L) item.duration = probe.durationMs;
+        if (!probe.videoCodec.isEmpty()) item.videoCodec = probe.videoCodec;
+        if (!probe.audioCodec.isEmpty()) item.audioCodec = probe.audioCodec;
+        if (probe.frameRate > 0f) item.frameRate = probe.frameRate;
+        if (probe.bitrate > 0) item.bitrate = probe.bitrate;
+        if (probe.audioChannels > 0) item.audioChannels = probe.audioChannels;
+        if (probe.audioSampleRate > 0) item.audioSampleRate = probe.audioSampleRate;
+        if (probe.isAudioOnly()) item.isAudioOnly = true;
+        item.orientationVerified = true;
     }
 
-    private void schedulePlayWhenSurfaceReady(final int seq, final Boolean desiredPortrait) {
+    private void schedulePlayWhenSurfaceReady(final int seq, final Boolean desiredPortrait, final boolean isAudioOnly) {
         final long startedWaitingAt = SystemClock.elapsedRealtime();
         final boolean[] started = {false};
         pendingPlayStartRun = new Runnable() {
             @Override public void run() {
                 if (started[0] || isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) {
+                    return;
+                }
+                if (isAudioOnly) {
+                    started[0] = true;
+                    if (pendingPlayStartRun == this) pendingPlayStartRun = null;
+                    mMediaPlayer.play();
                     return;
                 }
                 boolean attached = mMediaPlayer.getVLCVout().areViewsAttached();
@@ -705,6 +993,10 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                     mMediaPlayer.updateVideoSurfaces();
                     mMediaPlayer.play();
+                    if (activeDecoder != MediaProbeHelper.DECODER_SW && !fallbackAttempted && prefs.isAutoHwToSwFallback()) {
+                        handler.removeCallbacks(hwFallbackWatchdogRun);
+                        handler.postDelayed(hwFallbackWatchdogRun, 1350L);
+                    }
                 } else {
                     handler.postDelayed(this, 16L);
                 }
@@ -717,97 +1009,191 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    private void startMedia(String playPath, String keyPath, VideoItem item, int seq, Boolean desiredPortrait) {
+    private void checkHwFallbackWatchdog() {
+        if (isFinishing() || isDestroyed() || mMediaPlayer == null) return;
+        if (voutReceived || fallbackAttempted || activeDecoder == MediaProbeHelper.DECODER_SW) return;
+        if (PlaylistHolder.currentList == null || PlaylistHolder.currentIndex < 0 || PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) return;
+        VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+        if (cur.isAudioOnly || (currentProbe != null && currentProbe.isAudioOnly())) return;
+        triggerHwToSwFallback(cur);
+    }
+
+    private void triggerHwToSwFallback(VideoItem item) {
+        if (fallbackAttempted || mMediaPlayer == null) return;
+        fallbackAttempted = true;
+        long pos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
+        String playPath = (item.isVaultItem && tempVaultFile != null) ? tempVaultFile.getAbsolutePath() : item.path;
+        Boolean desiredPortrait = applyResolvedOrientation(item);
+        startMedia(playPath, item.path, item, currentProbe, ++playbackSeq, desiredPortrait, MediaProbeHelper.DECODER_SW);
+        if (pos > 1500L) {
+            pendingResumeMs = pos;
+            pendingResumeApplied = false;
+        }
+        showHud("Switched to Software Decoder");
+    }
+
+    private void startMedia(
+            String playPath,
+            String keyPath,
+            VideoItem item,
+            @Nullable MediaProbeHelper.ProbeInfo probe,
+            int seq,
+            Boolean desiredPortrait,
+            @Nullable Integer forcedDecoderOverride) {
         if (mLibVLC == null || mMediaPlayer == null) return;
         try {
             volumeRampHandler.removeCallbacksAndMessages(null);
             handler.removeCallbacks(seekFlushRun);
+            handler.removeCallbacks(hwFallbackWatchdogRun);
             seekCoordinator.reset();
             volumeRampDone = false;
+            voutReceived = false;
+            autoLangApplied = false;
+
             if (hasStartedPlayback) {
                 mMediaPlayer.setVolume(0);
                 mMediaPlayer.stop();
             }
             hasStartedPlayback = true;
 
-            if (!mMediaPlayer.getVLCVout().areViewsAttached() && mVideoLayout != null) {
+            if (mCurrentMedia != null) {
+                try { mCurrentMedia.release(); } catch (Exception ignored) {}
+                mCurrentMedia = null;
+            }
+
+            boolean isAudioOnly = (item != null && item.isAudioOnly) || (probe != null && probe.isAudioOnly());
+            if (!isAudioOnly && !mMediaPlayer.getVLCVout().areViewsAttached() && mVideoLayout != null) {
                 mMediaPlayer.attachViews(mVideoLayout, null, true, false);
             }
 
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=250");
+            media.addOption(":file-caching=450");
             media.addOption(":network-caching=800");
             media.addOption(":input-fast-seek");
-            if (Math.abs(currentSpeed - 1.0f) >= 0.01f) {
+
+            if (prefs.isPitchPreserveSpeed() && Math.abs(currentSpeed - 1.0f) >= 0.01f) {
                 media.addOption(":audio-time-stretch");
             } else {
                 media.addOption(":no-audio-time-stretch");
             }
 
-            long itemDuration = item != null ? item.duration : 0L;
-            int vw = item != null ? item.width : 0;
-            int vh = item != null ? item.height : 0;
-            boolean isShortClip = itemDuration <= 0L || itemDuration <= 90_000L;
-            boolean isSub4k = Math.max(vw, vh) <= 2200;
-            if (isShortClip) {
-                media.addOption(":no-drop-late-frames");
-                media.addOption(":no-skip-frames");
-            }
-            if (decoderMode == 3) {
+            long itemDuration = item != null ? item.duration : (probe != null ? probe.durationMs : 0L);
+            int fileOverride = keyPath != null ? prefs.getFileDecoderMode(keyPath) : -1;
+            int userMode = fileOverride >= 0 ? fileOverride : decoderMode;
+            activeDecoder = forcedDecoderOverride != null
+                    ? forcedDecoderOverride
+                    : MediaProbeHelper.resolveAutoDecoderDecision(userMode, probe, itemDuration, prefs.hasActiveVideoFilters());
+
+            boolean isShortClip = itemDuration > 0L && itemDuration <= 20_000L;
+            if (activeDecoder == MediaProbeHelper.DECODER_SW) {
                 media.setHWDecoderEnabled(false, false);
                 media.addOption(":avcodec-threads=4");
-            } else if (decoderMode == 2) {
+                if (isShortClip) {
+                    media.addOption(":no-drop-late-frames");
+                    media.addOption(":no-skip-frames");
+                } else {
+                    media.addOption(":drop-late-frames");
+                    media.addOption(":skip-frames");
+                }
+            } else if (activeDecoder == MediaProbeHelper.DECODER_HW_PLUS) {
                 media.setHWDecoderEnabled(true, true);
-            } else if (decoderMode == 0 && isShortClip && isSub4k) {
-                media.setHWDecoderEnabled(false, false);
-                media.addOption(":avcodec-threads=4");
+                media.addOption(":drop-late-frames");
+                media.addOption(":skip-frames");
             } else {
+                // DECODER_HW: ideal for 1080p x264, 1080p x265 10-bit HEVC, VP9, AV1
                 media.setHWDecoderEnabled(true, false);
                 if (isShortClip) {
+                    media.addOption(":no-drop-late-frames");
+                    media.addOption(":no-skip-frames");
                     media.addOption(":no-mediacodec-dr");
                     media.addOption(":no-omxil-dr");
+                } else {
+                    media.addOption(":drop-late-frames");
+                    media.addOption(":skip-frames");
                 }
             }
+
+            mCurrentMedia = media;
             mMediaPlayer.setMedia(media);
-            media.release();
 
             pendingResumeApplied = false;
             pendingResumeMs = (prefs.isResumeEnabled() && keyPath != null) ? prefs.getPosition(keyPath) : 0;
             attachPlayerListener(seq);
             applyRatioMode();
+            applySavedEqualizer();
             if (Math.abs(currentSpeed - 1.0f) >= 0.01f) {
                 mMediaPlayer.setRate(currentSpeed);
             }
             mMediaPlayer.setVolume(0);
             syncMuteUiOnly();
-            schedulePlayWhenSurfaceReady(seq, desiredPortrait);
+            schedulePlayWhenSurfaceReady(seq, desiredPortrait, isAudioOnly);
 
             if (prefs.isSubAutoLoad() && !playPath.startsWith("content://")) {
-                int dot = playPath.lastIndexOf('.');
-                if (dot > 0) {
-                    String base = playPath.substring(0, dot);
-                    playerBgExec.execute(() -> {
-                        File foundSub = null;
-                        for (String ext : new String[]{".srt", ".ass", ".ssa", ".sub", ".txt"}) {
-                            File sf = new File(base + ext);
-                            if (sf.exists()) { foundSub = sf; break; }
-                        }
-                        if (foundSub != null) {
-                            final File subFile = foundSub;
-                            runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq) {
-                                    mMediaPlayer.addSlave(Media.Slave.Type.Subtitle, Uri.fromFile(subFile), true);
+                playerBgExec.execute(() -> {
+                    ArrayList<File> subs = MediaProbeHelper.findMatchingSubtitles(playPath);
+                    if (!subs.isEmpty()) {
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq) {
+                                for (int i = 0; i < subs.size(); i++) {
+                                    mMediaPlayer.addSlave(Media.Slave.Type.Subtitle, Uri.fromFile(subs.get(i)), i == 0);
                                 }
-                            });
-                        }
-                    });
-                }
+                            }
+                        });
+                    }
+                });
             }
             scheduleHide();
         } catch (Exception e) {
-            Toast.makeText(this, "Cannot open video", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Cannot open media", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applySavedEqualizer() {
+        if (mMediaPlayer == null) return;
+        int preset = prefs.getEqPresetIndex();
+        eqPresetIndex = preset;
+        if (preset == 0) {
+            mMediaPlayer.setEqualizer(null);
+        } else if (preset > 0 && preset <= MediaPlayer.Equalizer.getPresetCount()) {
+            mMediaPlayer.setEqualizer(MediaPlayer.Equalizer.createFromPreset(preset - 1));
+        } else {
+            int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
+            float[] amps = prefs.getEqBandAmps(bandCount);
+            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
+            eq.setPreAmp(prefs.getEqPreAmp());
+            for (int i = 0; i < bandCount; i++) eq.setAmp(i, amps[i]);
+            mMediaPlayer.setEqualizer(eq);
+        }
+    }
+
+    private void applyPreferredLanguageTracks() {
+        if (autoLangApplied || mMediaPlayer == null) return;
+        autoLangApplied = true;
+        String alang = prefs.getPreferredAudioLang().trim().toLowerCase(Locale.US);
+        if (!alang.isEmpty()) {
+            MediaPlayer.TrackDescription[] tracks = mMediaPlayer.getAudioTracks();
+            if (tracks != null) {
+                for (MediaPlayer.TrackDescription td : tracks) {
+                    if (td.id >= 0 && td.name != null && td.name.toLowerCase(Locale.US).contains(alang)) {
+                        mMediaPlayer.setAudioTrack(td.id);
+                        break;
+                    }
+                }
+            }
+        }
+        String slang = prefs.getPreferredSubLang().trim().toLowerCase(Locale.US);
+        if (!slang.isEmpty()) {
+            MediaPlayer.TrackDescription[] tracks = mMediaPlayer.getSpuTracks();
+            if (tracks != null) {
+                for (MediaPlayer.TrackDescription td : tracks) {
+                    if (td.id >= 0 && td.name != null && td.name.toLowerCase(Locale.US).contains(slang)) {
+                        mMediaPlayer.setSpuTrack(td.id);
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -855,12 +1241,22 @@ public class PlayerActivity extends AppCompatActivity {
         requestSeek(positionMs, true, true, false);
     }
 
+    private void stepSeekBy(long deltaMs) {
+        if (mMediaPlayer == null) return;
+        long max = Math.max(totalLen, mMediaPlayer.getLength());
+        long cur = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
+        long t = max > 0 ? Math.max(0L, Math.min(max, cur + deltaMs)) : Math.max(0L, cur + deltaMs);
+        seekToPosition(t);
+        showSeekHud(t, deltaMs);
+    }
+
     private void attachPlayerListener(final int seq) {
         if (mMediaPlayer == null) return;
         mMediaPlayer.setEventListener(ev -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) return;
             if (ev.type == MediaPlayer.Event.Opening) {
                 volumeRampDone = false;
+                mMediaPlayer.setVolume(0);
             } else if (ev.type == MediaPlayer.Event.LengthChanged) {
                 long len = ev.getLengthChanged();
                 if (len > 0) {
@@ -889,10 +1285,12 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             } else if (ev.type == MediaPlayer.Event.Playing) {
                 btnPlayPause.setImageResource(R.drawable.ic_pause);
+                updateMediaSessionState(PlaybackState.STATE_PLAYING);
                 if (!volumeRampDone) {
                     volumeRampDone = true;
                     rampVolumeIn(playbackSeq);
                 }
+                applyPreferredLanguageTracks();
                 long len = Math.max(totalLen, mMediaPlayer.getLength());
                 if (len > 0 && len != totalLen) {
                     totalLen = len;
@@ -904,30 +1302,42 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
+                updateMediaSessionState(PlaybackState.STATE_PAUSED);
                 handler.removeCallbacks(hideRun);
             } else if (ev.type == MediaPlayer.Event.EndReached) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
+                updateMediaSessionState(PlaybackState.STATE_STOPPED);
                 if (PlaylistHolder.currentList != null && PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
                     VideoItem fin = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
-                    if (!fin.isVaultItem && fin.path != null) prefs.savePosition(fin.path, 0L);
+                    if (!fin.isVaultItem && fin.path != null) {
+                        prefs.savePosition(fin.path, 0L);
+                        prefs.setCompleted(fin.path, true);
+                    }
                 }
                 if (sleepAtEnd) {
                     sleepAtEnd = false;
-                    finish();
+                    sleepStopRun.run();
                     return;
                 }
-                if (repeatMode == 1) playCurrentIndex();
-                else if (PlaylistHolder.currentIndex + 1 < PlaylistHolder.currentList.size() && (prefs.isAutoNext() || repeatMode == 2)) {
+                boolean hasNext = PlaylistHolder.currentIndex + 1 < PlaylistHolder.currentList.size();
+                if (repeatMode == 1) {
+                    playCurrentIndex();
+                } else if (hasNext && (prefs.isAutoNext() || repeatMode == 2)) {
                     PlaylistHolder.currentIndex++;
                     playCurrentIndex();
                 } else if (repeatMode == 2) {
                     PlaylistHolder.currentIndex = 0;
                     playCurrentIndex();
+                } else if (sleepAtQueueEnd) {
+                    sleepAtQueueEnd = false;
+                    sleepStopRun.run();
                 }
             } else if (ev.type == MediaPlayer.Event.Vout && ev.getVoutCount() > 0) {
+                voutReceived = true;
+                handler.removeCallbacks(hwFallbackWatchdogRun);
                 if (prefs.getOrientationMode() == 0 && PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
                     VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
-                    if (cur.width <= 0 || cur.height <= 0) {
+                    if (!cur.isAudioOnly && (cur.width <= 0 || cur.height <= 0)) {
                         Media.VideoTrack vt = mMediaPlayer.getCurrentVideoTrack();
                         if (vt != null && vt.width > 0 && vt.height > 0) {
                             int vw = vt.width;
@@ -953,9 +1363,42 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
             } else if (ev.type == MediaPlayer.Event.EncounteredError) {
-                Toast.makeText(this, "Playback error — try switching HW/SW", Toast.LENGTH_SHORT).show();
+                handler.removeCallbacks(hwFallbackWatchdogRun);
+                if (!fallbackAttempted && activeDecoder != MediaProbeHelper.DECODER_SW
+                        && prefs.isAutoHwToSwFallback()
+                        && PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
+                    triggerHwToSwFallback(PlaylistHolder.currentList.get(PlaylistHolder.currentIndex));
+                } else {
+                    Toast.makeText(this, "Playback error — try switching decoder in Tools", Toast.LENGTH_SHORT).show();
+                }
             }
         }));
+    }
+
+    private void switchPrevVideo() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastSwitchAtMs < 160L) return;
+        lastSwitchAtMs = now;
+        if (PlaylistHolder.currentIndex > 0) {
+            saveCurrentPos();
+            PlaylistHolder.currentIndex--;
+            playCurrentIndex();
+        } else {
+            showHud("First item in queue");
+        }
+    }
+
+    private void switchNextVideo() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastSwitchAtMs < 160L) return;
+        lastSwitchAtMs = now;
+        if (PlaylistHolder.currentIndex + 1 < PlaylistHolder.currentList.size()) {
+            saveCurrentPos();
+            PlaylistHolder.currentIndex++;
+            playCurrentIndex();
+        } else {
+            showHud("Last item in queue");
+        }
     }
 
     private void setupButtons() {
@@ -979,6 +1422,13 @@ public class PlayerActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnPlayerBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnPlaylistQueue).setOnClickListener(v -> showQueueDialog());
+        View btnBm = findViewById(R.id.btnBookmarkQuick);
+        if (btnBm != null) {
+            btnBm.setOnClickListener(v -> {
+                scheduleHide();
+                PlayerDialogsHelper.showBookmarksAndChaptersSheet(this, this);
+            });
+        }
         findViewById(R.id.btnScreenshot).setOnClickListener(v -> { scheduleHide(); takeScreenshot(); });
 
         btnMute.setOnClickListener(v -> {
@@ -995,35 +1445,24 @@ public class PlayerActivity extends AppCompatActivity {
                 if (mMediaPlayer.isPlaying()) {
                     mMediaPlayer.pause();
                     btnPlayPause.setImageResource(R.drawable.ic_play);
+                    updateMediaSessionState(PlaybackState.STATE_PAUSED);
                     handler.removeCallbacks(hideRun);
                 } else {
                     mMediaPlayer.play();
                     btnPlayPause.setImageResource(R.drawable.ic_pause);
+                    updateMediaSessionState(PlaybackState.STATE_PLAYING);
                     scheduleHide();
                 }
             }
         });
 
         findViewById(R.id.btnSeekBack10).setOnClickListener(v -> {
-            if (mMediaPlayer != null) {
-                long step = 10000L;
-                long cur = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
-                long t = Math.max(0, cur - step);
-                seekToPosition(t);
-                showSeekHud(t, -step);
-            }
+            stepSeekBy(-(prefs.getSeekSec() * 1000L));
             scheduleHide();
         });
 
         findViewById(R.id.btnSeekForward10).setOnClickListener(v -> {
-            if (mMediaPlayer != null) {
-                long step = 10000L;
-                long max = Math.max(totalLen, mMediaPlayer.getLength());
-                long cur = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
-                long t = max > 0 ? Math.min(max, cur + step) : cur + step;
-                seekToPosition(t);
-                showSeekHud(t, step);
-            }
+            stepSeekBy(prefs.getSeekSec() * 1000L);
             scheduleHide();
         });
 
@@ -1037,33 +1476,8 @@ public class PlayerActivity extends AppCompatActivity {
             return true;
         });
 
-        findViewById(R.id.btnPrevVideo).setOnClickListener(v -> {
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastSwitchAtMs < 160L) return;
-            lastSwitchAtMs = now;
-            if (PlaylistHolder.currentIndex > 0) {
-                saveCurrentPos();
-                PlaylistHolder.currentIndex--;
-                playCurrentIndex();
-            } else {
-                showHud("First video in queue");
-            }
-            scheduleHide();
-        });
-
-        findViewById(R.id.btnNextVideo).setOnClickListener(v -> {
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastSwitchAtMs < 160L) return;
-            lastSwitchAtMs = now;
-            if (PlaylistHolder.currentIndex + 1 < PlaylistHolder.currentList.size()) {
-                saveCurrentPos();
-                PlaylistHolder.currentIndex++;
-                playCurrentIndex();
-            } else {
-                showHud("Last video in queue");
-            }
-            scheduleHide();
-        });
+        findViewById(R.id.btnPrevVideo).setOnClickListener(v -> { switchPrevVideo(); scheduleHide(); });
+        findViewById(R.id.btnNextVideo).setOnClickListener(v -> { switchNextVideo(); scheduleHide(); });
 
         findViewById(R.id.btnAudioTrack).setOnClickListener(v -> showTrackDialog(true));
         findViewById(R.id.btnSubtitles).setOnClickListener(v -> showTrackDialog(false));
@@ -1141,13 +1555,14 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (ratioMode == 5 && mMediaPlayer != null && mVideoLayout != null) {
+        if (ratioMode == 7 && mMediaPlayer != null && mVideoLayout != null) {
             mVideoLayout.post(() -> {
                 if (mMediaPlayer != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
                     mMediaPlayer.setAspectRatio(mVideoLayout.getWidth() + ":" + mVideoLayout.getHeight());
                 }
             });
         }
+        applyVideoTransform();
     }
 
     @Override
@@ -1169,11 +1584,12 @@ public class PlayerActivity extends AppCompatActivity {
         bs.setContentView(root);
         UiHelper.setupBottomSheet(bs);
         MaxHeightScrollView queueScroll = root.findViewById(R.id.queueScroll);
-        UiHelper.capScrollHeight(queueScroll, 0.50f);
+        UiHelper.capScrollHeight(queueScroll, 0.52f);
 
         TextView tvQTitle = root.findViewById(R.id.tvQueueTitle);
         ImageView btnQShuffle = root.findViewById(R.id.btnQueueShuffle);
         ImageView btnQLoop = root.findViewById(R.id.btnQueueLoop);
+        TextView btnQClear = root.findViewById(R.id.btnQueueClear);
         LinearLayout container = root.findViewById(R.id.queueListContainer);
 
         int accent = prefs.getAccentColor();
@@ -1186,19 +1602,21 @@ public class PlayerActivity extends AppCompatActivity {
 
         TypedValue tvSel = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tvSel, true);
-        int rowPadH = UiHelper.dp(this, 10);
-        int rowPadV = UiHelper.dp(this, 8);
+        int rowPadH = UiHelper.dp(this, 8);
+        int rowPadV = UiHelper.dp(this, 6);
         int numW = UiHelper.dp(this, 24);
         int rowGap = UiHelper.dp(this, 3);
-        int thumbW = UiHelper.dp(this, 64);
-        int thumbH = UiHelper.dp(this, 38);
+        int thumbW = UiHelper.dp(this, 60);
+        int thumbH = UiHelper.dp(this, 36);
         int thumbGap = UiHelper.dp(this, 10);
         final float thumbRadius = UiHelper.dp(this, 6);
 
         final View[] activeRowHolder = new View[1];
-        Runnable rebuild = () -> {
+        final Runnable[] rebuildHolder = new Runnable[1];
+        rebuildHolder[0] = () -> {
             container.removeAllViews();
             activeRowHolder[0] = null;
+            tvQTitle.setText("Playing Queue (" + (PlaylistHolder.currentIndex + 1) + "/" + PlaylistHolder.currentList.size() + ")");
             for (int i = 0; i < PlaylistHolder.currentList.size(); i++) {
                 final int idx = i;
                 VideoItem vi = PlaylistHolder.currentList.get(i);
@@ -1249,7 +1667,7 @@ public class PlayerActivity extends AppCompatActivity {
                 LinearLayout textCol = new LinearLayout(this);
                 textCol.setOrientation(LinearLayout.VERTICAL);
                 TextView title = new TextView(this);
-                title.setText(vi.title != null ? vi.title : "Video");
+                title.setText(vi.title != null ? vi.title : "Media");
                 title.setTextColor(active ? Color.WHITE : 0xFFE5E7EB);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
                 title.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -1265,6 +1683,32 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+                if (PlaylistHolder.currentList.size() > 1) {
+                    TextView btnUp = makeQueueMiniBtn("▲", active ? Color.WHITE : 0xFF9CA3AF);
+                    btnUp.setEnabled(i > 0);
+                    btnUp.setAlpha(i > 0 ? 1f : 0.3f);
+                    btnUp.setOnClickListener(v -> {
+                        if (PlaylistHolder.moveItem(idx, idx - 1)) rebuildHolder[0].run();
+                    });
+                    row.addView(btnUp);
+
+                    TextView btnDown = makeQueueMiniBtn("▼", active ? Color.WHITE : 0xFF9CA3AF);
+                    btnDown.setEnabled(i < PlaylistHolder.currentList.size() - 1);
+                    btnDown.setAlpha(i < PlaylistHolder.currentList.size() - 1 ? 1f : 0.3f);
+                    btnDown.setOnClickListener(v -> {
+                        if (PlaylistHolder.moveItem(idx, idx + 1)) rebuildHolder[0].run();
+                    });
+                    row.addView(btnDown);
+
+                    if (!active) {
+                        TextView btnRem = makeQueueMiniBtn("✕", 0xFFF87171);
+                        btnRem.setOnClickListener(v -> {
+                            if (PlaylistHolder.removeItem(idx)) rebuildHolder[0].run();
+                        });
+                        row.addView(btnRem);
+                    }
+                }
+
                 row.setOnClickListener(v -> {
                     bs.dismiss();
                     if (idx != PlaylistHolder.currentIndex) {
@@ -1276,7 +1720,8 @@ public class PlayerActivity extends AppCompatActivity {
                 container.addView(row);
             }
         };
-        rebuild.run();
+        rebuildHolder[0].run();
+
         if (queueScroll != null) {
             queueScroll.post(() -> {
                 if (activeRowHolder[0] != null) {
@@ -1291,8 +1736,7 @@ public class PlayerActivity extends AppCompatActivity {
                 VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
                 Collections.shuffle(PlaylistHolder.currentList);
                 PlaylistHolder.currentIndex = Math.max(0, PlaylistHolder.currentList.indexOf(cur));
-                tvQTitle.setText("Playing Queue (" + (PlaylistHolder.currentIndex + 1) + "/" + PlaylistHolder.currentList.size() + ")");
-                rebuild.run();
+                rebuildHolder[0].run();
                 showHud("Queue Shuffled");
             }
         });
@@ -1301,9 +1745,32 @@ public class PlayerActivity extends AppCompatActivity {
             btnQLoop.setImageTintList(repeatMode > 0 ? ColorStateList.valueOf(accent) : null);
             showHud("Loop: " + new String[]{"Off", "One", "All"}[repeatMode]);
         });
+        if (btnQClear != null) {
+            btnQClear.setOnClickListener(v -> {
+                if (PlaylistHolder.currentList.size() > 1) {
+                    VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+                    PlaylistHolder.currentList.clear();
+                    PlaylistHolder.currentList.add(cur);
+                    PlaylistHolder.currentIndex = 0;
+                    rebuildHolder[0].run();
+                    showHud("Cleared Upcoming Queue");
+                }
+            });
+        }
 
         bs.setOnDismissListener(d -> endModal(token));
         bs.show();
+    }
+
+    private TextView makeQueueMiniBtn(String txt, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(color);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinimumWidth(UiHelper.dp(this, 30));
+        tv.setMinimumHeight(UiHelper.dp(this, 36));
+        return tv;
     }
 
     private void showPlaybackMenu() {
@@ -1312,16 +1779,22 @@ public class PlayerActivity extends AppCompatActivity {
         View root = getLayoutInflater().inflate(R.layout.sheet_playback_tools, null);
         bs.setContentView(root);
         UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.toolsScrollView), 0.64f);
+        UiHelper.capScrollHeight(root.findViewById(R.id.toolsScrollView), 0.66f);
 
         int accent = prefs.getAccentColor();
         GradientDrawable activeChipBg = new GradientDrawable();
         activeChipBg.setColor(accent);
         activeChipBg.setCornerRadius(UiHelper.dp(this, 18));
 
+        VideoItem curItem = PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()
+                ? PlaylistHolder.currentList.get(PlaylistHolder.currentIndex) : null;
+        int fileDec = curItem != null && curItem.path != null ? prefs.getFileDecoderMode(curItem.path) : -1;
+        int shownDec = fileDec >= 0 ? fileDec : decoderMode;
+        String[] decLabels = {"Auto", "HW", "HW+", "SW"};
+
         TextView tvSummary = root.findViewById(R.id.tvToolsSummary);
         tvSummary.setTextColor(accent);
-        tvSummary.setText(String.format(Locale.US, "%.2fx • %s", currentSpeed, new String[]{"Auto", "HW", "HW+", "SW"}[decoderMode]));
+        tvSummary.setText(String.format(Locale.US, "%.2fx • %s", currentSpeed, decLabels[activeDecoder]));
 
         TextView[] decChips = {
                 root.findViewById(R.id.chipDecAuto),
@@ -1331,12 +1804,17 @@ public class PlayerActivity extends AppCompatActivity {
         };
         for (int i = 0; i < decChips.length; i++) {
             final int mode = i;
-            if (decoderMode == mode) decChips[i].setBackground(activeChipBg.getConstantState().newDrawable());
+            if (shownDec == mode) decChips[i].setBackground(activeChipBg.getConstantState().newDrawable());
             else decChips[i].setBackgroundResource(R.drawable.bg_chip_pill);
-            decChips[i].setTextColor(decoderMode == mode ? Color.WHITE : 0xFFE5E7EB);
+            decChips[i].setTextColor(shownDec == mode ? Color.WHITE : 0xFFE5E7EB);
             decChips[i].setOnClickListener(v -> {
                 bs.dismiss();
-                applyDecoderMode(mode);
+                applyDecoderMode(mode, false);
+            });
+            decChips[i].setOnLongClickListener(v -> {
+                bs.dismiss();
+                applyDecoderMode(mode, true);
+                return true;
             });
         }
 
@@ -1359,7 +1837,7 @@ public class PlayerActivity extends AppCompatActivity {
         else chipMirror.setBackgroundResource(R.drawable.bg_chip_pill);
         chipMirror.setOnClickListener(v -> {
             isMirrored = !isMirrored;
-            mVideoLayout.setScaleX(isMirrored ? -1f : 1f);
+            applyVideoTransform();
             if (isMirrored) chipMirror.setBackground(activeChipBg.getConstantState().newDrawable());
             else chipMirror.setBackgroundResource(R.drawable.bg_chip_pill);
             showHud(isMirrored ? "Mirror Flip: ON" : "Mirror Flip: OFF");
@@ -1384,16 +1862,18 @@ public class PlayerActivity extends AppCompatActivity {
                 PlaylistHolder.currentIndex = Math.max(0, PlaylistHolder.currentList.indexOf(cur));
                 showHud("Queue Shuffled");
             } else {
-                showHud("Only 1 video in queue");
+                showHud("Only 1 item in queue");
             }
         });
 
         LinearLayout list = root.findViewById(R.id.toolsActionList);
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_speed, "Playback Speed", String.format(Locale.US, "%.2fx", currentSpeed), false, this::showSpeedDialog);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_fit_screen, "Aspect Ratio", new String[]{"Best Fit", "16:9", "4:3", "1:1", "Crop", "Stretch"}[ratioMode], false, this::cycleAspectRatio);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_equalizer, "Equalizer", eqPresetIndex == 0 ? "Flat" : MediaPlayer.Equalizer.getPresetName(eqPresetIndex - 1), false, this::showEqualizerDialog);
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_fit_screen, "Aspect Ratio & Zoom", ASPECT_NAMES[ratioMode] + (Math.abs(zoomScale - 1.0f) > 0.03f ? " (" + Math.round(zoomScale * 100f) + "%)" : ""), false, this::showAspectRatioPicker);
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_tune, "Picture, Rotation & Deinterlace", videoRotationDeg + "°", false, () -> PlayerDialogsHelper.showVideoAdjustSheet(this, this));
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_equalizer, "10-Band Equalizer", eqPresetIndex == 0 ? "Flat" : (eqPresetIndex < 0 ? "Custom" : MediaPlayer.Equalizer.getPresetName(eqPresetIndex - 1)), false, () -> PlayerDialogsHelper.showEqualizerSheet(this, this));
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_volume, "Audio Boost & Sync", volumeBoost + "% • " + audioDelayMs + "ms", false, this::showAudioEffectDialog);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sub, "Subtitle Synchronization", subDelayMs + "ms", false, this::showSubtitleDelayDialog);
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sub, "Subtitle Style & Sync", prefs.getSubSize() + "sp • " + subDelayMs + "ms", false, this::showSubtitleToolsChoice);
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_bookmark, "Bookmarks & Chapters", curItem != null ? (prefs.getBookmarks(curItem.path).size() + " saved") : null, false, () -> PlayerDialogsHelper.showBookmarksAndChaptersSheet(this, this));
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_repeat, "A-B Repeat", abPointA < 0 ? "Off" : abPointB < 0 ? "Set B" : "Active", false, () -> {
             if (mMediaPlayer == null) return;
             if (abPointA < 0) { abPointA = mMediaPlayer.getTime(); showHud("Point A Set"); }
@@ -1404,7 +1884,7 @@ public class PlayerActivity extends AppCompatActivity {
             } else { abPointA = -1; abPointB = -1; showHud("A-B Cleared"); }
             updateAbBadge();
         });
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sleep, "Sleep Timer", sleepAtEnd ? "End of video" : "Set timer", false, this::showSleepDialog);
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sleep, "Sleep Timer", sleepAtEnd ? "End of item" : sleepAtQueueEnd ? "End of queue" : "Set timer", false, () -> PlayerDialogsHelper.showSleepTimerSheet(this, this));
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_step, "Frame Step (+1 Frame)", "Step forward", false, () -> {
             if (mMediaPlayer != null) {
                 if (mMediaPlayer.isPlaying()) mMediaPlayer.pause();
@@ -1413,45 +1893,78 @@ public class PlayerActivity extends AppCompatActivity {
                 showHud("Step +1 Frame");
             }
         });
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_info, "Video Properties", "Codec & file details", false, this::showVideoInfoDialog);
+        if (curItem != null && !curItem.isVaultItem && curItem.path != null) {
+            boolean done = prefs.isCompleted(curItem.path);
+            UiHelper.addSheetRow(this, list, bs, R.drawable.ic_check_circle, done ? "Mark Unplayed" : "Mark Completed", done ? "Completed" : null, false, () -> {
+                boolean next = !done;
+                prefs.setCompleted(curItem.path, next);
+                if (next) prefs.savePosition(curItem.path, 0L);
+                showHud(next ? "Marked Completed" : "Marked Unplayed");
+            });
+            UiHelper.addSheetRow(this, list, bs, R.drawable.ic_tune, "Lock Decoder for This File Only", fileDec >= 0 ? decLabels[fileDec] : "Global", false, () -> showPerFileDecoderDialog(curItem));
+        }
+        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_info, "Live Diagnostics & Codec Info", decLabels[activeDecoder], false, () -> PlayerDialogsHelper.showDiagnosticsDialog(this, this));
         UiHelper.addSheetRow(this, list, bs, R.drawable.ic_settings, "Player Settings", "Gestures & preferences", false, () -> startActivity(new Intent(this, SettingsActivity.class)));
 
         bs.setOnDismissListener(d -> endModal(token));
         bs.show();
     }
 
-    private void applyDecoderMode(int mode) {
+    private void showPerFileDecoderDialog(VideoItem item) {
+        final int token = beginModal();
+        String[] opts = {"Use Global Setting", "Force Auto", "Force HW", "Force HW+", "Force SW"};
+        int cur = prefs.getFileDecoderMode(item.path);
+        int sel = cur < 0 ? 0 : cur + 1;
+        AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
+                .setTitle("Decoder for This File")
+                .setSingleChoiceItems(opts, sel, (d, w) -> {
+                    prefs.setFileDecoderMode(item.path, w == 0 ? -1 : w - 1);
+                    d.dismiss();
+                    long pos = mMediaPlayer != null ? seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime()) : 0L;
+                    Boolean dp = applyResolvedOrientation(item);
+                    startMedia(item.path, item.path, item, currentProbe, ++playbackSeq, dp, null);
+                    if (pos > 2000L) {
+                        pendingResumeMs = pos;
+                        pendingResumeApplied = false;
+                    }
+                    showHud(opts[w]);
+                })
+                .setNegativeButton("Cancel", null));
+        dlg.setOnDismissListener(d -> endModal(token));
+    }
+
+    private void showSubtitleToolsChoice() {
+        final int token = beginModal();
+        String[] opts = {"Subtitle Appearance (Size, Color, Box, Outline)", "Subtitle Synchronization (" + subDelayMs + " ms)", "Select Subtitle Track"};
+        AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
+                .setTitle("Subtitles")
+                .setItems(opts, (d, w) -> {
+                    if (w == 0) PlayerDialogsHelper.showSubtitleAppearanceSheet(this, this);
+                    else if (w == 1) showSubtitleDelayDialog();
+                    else showTrackDialog(false);
+                }));
+        dlg.setOnDismissListener(d -> endModal(token));
+    }
+
+    private void applyDecoderMode(int mode, boolean onlyThisFile) {
         if (mMediaPlayer == null || PlaylistHolder.currentList.isEmpty()) return;
-        decoderMode = mode;
-        prefs.setDecoderMode(mode);
-        long pos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
         VideoItem it = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+        if (onlyThisFile && it.path != null) {
+            prefs.setFileDecoderMode(it.path, mode);
+        } else {
+            decoderMode = mode;
+            prefs.setDecoderMode(mode);
+            if (it.path != null) prefs.setFileDecoderMode(it.path, -1);
+        }
+        long pos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
         String p = (it.isVaultItem && tempVaultFile != null) ? tempVaultFile.getAbsolutePath() : it.path;
         Boolean desiredPortrait = applyResolvedOrientation(it);
-        startMedia(p, it.path, it, ++playbackSeq, desiredPortrait);
+        startMedia(p, it.path, it, currentProbe, ++playbackSeq, desiredPortrait, null);
         if (pos > 3000) {
             pendingResumeMs = pos;
             pendingResumeApplied = false;
         }
-        showHud("Decoder: " + new String[]{"Auto", "HW", "HW+", "SW"}[mode]);
-    }
-
-    private void showVideoInfoDialog() {
-        if (PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) return;
-        final int token = beginModal();
-        VideoItem vi = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
-        String sizeStr = vi.size > 0 ? String.format(Locale.US, "%.1f MB", vi.size / (1024.0 * 1024.0)) : "Unknown";
-        AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
-                .setTitle("Video Properties")
-                .setMessage("Title: " + vi.title
-                        + "\nResolution: " + (vi.width > 0 ? vi.width + "x" + vi.height : "Unknown")
-                        + "\nDuration: " + fmt(Math.max(totalLen, vi.duration))
-                        + "\nSize: " + sizeStr
-                        + "\nDecoder: " + new String[]{"Auto", "HW", "HW+", "SW"}[decoderMode]
-                        + "\nSpeed: " + String.format(Locale.US, "%.2fx", currentSpeed)
-                        + "\nPath: " + vi.path)
-                .setPositiveButton("OK", null));
-        dlg.setOnDismissListener(d -> endModal(token));
+        showHud((onlyThisFile ? "File Decoder: " : "Decoder: ") + new String[]{"Auto", "HW", "HW+", "SW"}[mode]);
     }
 
     private void toggleOrientation() {
@@ -1496,12 +2009,13 @@ public class PlayerActivity extends AppCompatActivity {
         root.findViewById(R.id.rowOpenExternal).setVisibility(View.GONE);
         LinearLayout list = root.findViewById(R.id.trackListContainer);
         Dialog dialog = createRoundedTrackDialog(root);
-        int[] boosts = {100, 125, 150, 200};
-        String[] bNames = {"Volume 100% (Normal)", "Volume Boost 125%", "Volume Boost 150%", "Volume Boost 200% (Max)"};
+        int[] boosts = {100, 125, 150, 175, 200};
+        String[] bNames = {"Volume 100% (Normal)", "Volume Boost 125%", "Volume Boost 150%", "Volume Boost 175%", "Volume Boost 200% (Max)"};
         for (int i = 0; i < boosts.length; i++) {
             int bv = boosts[i];
             list.addView(makeDialogCheck(bNames[i], volumeBoost == bv, v -> {
                 volumeBoost = bv;
+                prefs.setDefaultVolumeBoost(bv);
                 isMuted = false;
                 applyMuteState();
                 dialog.dismiss();
@@ -1586,7 +2100,7 @@ public class PlayerActivity extends AppCompatActivity {
         root.findViewById(R.id.rowTrackSettings).setOnClickListener(v -> {
             dialog.dismiss();
             if (isAudio) showAudioEffectDialog();
-            else showSubtitleDelayDialog();
+            else PlayerDialogsHelper.showSubtitleAppearanceSheet(this, this);
         });
         dialog.setOnDismissListener(d -> endModal(token));
         dialog.show();
@@ -1600,6 +2114,7 @@ public class PlayerActivity extends AppCompatActivity {
         UiHelper.setupBottomSheet(bs);
 
         int accent = prefs.getAccentColor();
+        int accentSoft = prefs.getAccentSoftColor();
         GradientDrawable activeChipBg = new GradientDrawable();
         activeChipBg.setColor(accent);
         activeChipBg.setCornerRadius(UiHelper.dp(this, 18));
@@ -1607,9 +2122,23 @@ public class PlayerActivity extends AppCompatActivity {
         TextView tvVal = root.findViewById(R.id.tvSpeedValue);
         SeekBar sb = root.findViewById(R.id.speedSeekBar);
         LinearLayout presetsRow = root.findViewById(R.id.speedPresetsRow);
+        Switch swPitch = root.findViewById(R.id.swSpeedPitch);
 
         tvVal.setTextColor(accent);
         sb.setProgressTintList(ColorStateList.valueOf(accent));
+
+        if (swPitch != null) {
+            boolean pOn = prefs.isPitchPreserveSpeed();
+            swPitch.setChecked(pOn);
+            swPitch.setThumbTintList(ColorStateList.valueOf(pOn ? accent : 0xFF9CA3AF));
+            swPitch.setTrackTintList(ColorStateList.valueOf(pOn ? accentSoft : 0xFF232836));
+            swPitch.setOnCheckedChangeListener((b, chk) -> {
+                swPitch.setThumbTintList(ColorStateList.valueOf(chk ? accent : 0xFF9CA3AF));
+                swPitch.setTrackTintList(ColorStateList.valueOf(chk ? accentSoft : 0xFF232836));
+                prefs.raw().edit().putBoolean("pitch_preserve", chk).apply();
+                showHud(chk ? "Pitch Preservation: ON" : "Pitch Preservation: OFF");
+            });
+        }
 
         int initProg = Math.max(0, Math.min(75, Math.round((currentSpeed - 0.25f) / 0.05f)));
         sb.setProgress(initProg);
@@ -1627,25 +2156,25 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
 
-        float[] presetVals = {0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f};
+        float[] presetVals = {0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
         for (float pv : presetVals) {
             TextView chip = new TextView(this);
             chip.setText(String.format(Locale.US, "%.2gx", pv));
             boolean isCur = Math.abs(currentSpeed - pv) < 0.03f;
             chip.setTextColor(isCur ? Color.WHITE : 0xFFE5E7EB);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             chip.setTypeface(Typeface.DEFAULT_BOLD);
             chip.setGravity(Gravity.CENTER);
             if (isCur) chip.setBackground(activeChipBg.getConstantState().newDrawable());
             else chip.setBackgroundResource(R.drawable.bg_chip_pill);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f);
-            int marginH = UiHelper.dp(this, 3);
+            int marginH = UiHelper.dp(this, 2);
             lp.setMargins(marginH, 0, marginH, 0);
             chip.setOnClickListener(v -> {
                 currentSpeed = pv;
                 if (mMediaPlayer != null) mMediaPlayer.setRate(pv);
                 prefs.setDefaultSpeed(pv);
-                sb.setProgress(Math.round((pv - 0.25f) / 0.05f));
+                sb.setProgress(Math.min(75, Math.round((pv - 0.25f) / 0.05f)));
                 tvVal.setText(String.format(Locale.US, "%.2fx", pv));
                 showHud("Speed: " + String.format(Locale.US, "%.2gx", pv));
             });
@@ -1665,31 +2194,9 @@ public class PlayerActivity extends AppCompatActivity {
         bs.show();
     }
 
-    private void showSleepDialog() {
-        final int token = beginModal();
-        String[] mins = {"Off", "15 min", "30 min", "60 min", "End of current video"};
-        AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
-                .setTitle("Sleep Timer")
-                .setItems(mins, (d, w) -> {
-                    handler.removeCallbacks(sleepStopRun);
-                    sleepAtEnd = false;
-                    if (w == 4) {
-                        sleepAtEnd = true;
-                        showHud("Sleep after this video");
-                    } else if (w > 0) {
-                        int mVal = new int[]{0, 15, 30, 60}[w];
-                        handler.postDelayed(sleepStopRun, mVal * 60000L);
-                        showHud("Sleep in " + mVal + " min");
-                    } else {
-                        showHud("Sleep Timer Off");
-                    }
-                }));
-        dlg.setOnDismissListener(d -> endModal(token));
-    }
-
     private void showSubtitleDelayDialog() {
         final int token = beginModal();
-        String[] dl = {"-500 ms", "-100 ms", "0 ms", "+100 ms", "+500 ms"};
+        String[] dl = {"-500 ms", "-100 ms", "0 ms (Reset)", "+100 ms", "+500 ms"};
         long[] dv = {-500, -100, 0, 100, 500};
         AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Subtitle Sync (" + subDelayMs + " ms)")
@@ -1720,46 +2227,74 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    private void showEqualizerDialog() {
+    private static final String[] ASPECT_NAMES = {"Best Fit", "16:9", "4:3", "1:1", "21:9 Cinema", "18:9", "Crop (Fill)", "Stretch"};
+
+    private void showAspectRatioPicker() {
         final int token = beginModal();
-        int c = MediaPlayer.Equalizer.getPresetCount();
-        String[] p = new String[c + 1];
-        p[0] = "Off (Flat)";
-        for (int i = 0; i < c; i++) p[i + 1] = MediaPlayer.Equalizer.getPresetName(i);
+        String[] opts = new String[ASPECT_NAMES.length + 1];
+        System.arraycopy(ASPECT_NAMES, 0, opts, 0, ASPECT_NAMES.length);
+        opts[ASPECT_NAMES.length] = "Reset Pinch Zoom (" + Math.round(zoomScale * 100f) + "%)";
         AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(this)
-                .setTitle("10-Band Equalizer")
-                .setSingleChoiceItems(p, eqPresetIndex, (d, w) -> {
-                    eqPresetIndex = w;
-                    if (mMediaPlayer != null) mMediaPlayer.setEqualizer(w == 0 ? null : MediaPlayer.Equalizer.createFromPreset(w - 1));
-                    showHud("EQ: " + p[w]);
+                .setTitle("Aspect Ratio & Zoom")
+                .setSingleChoiceItems(opts, ratioMode, (d, w) -> {
                     d.dismiss();
-                })
-                .setNegativeButton("Close", null));
+                    if (w == ASPECT_NAMES.length) {
+                        zoomScale = 1.0f;
+                        applyRatioMode();
+                        showHud("Zoom Reset (100%)");
+                    } else {
+                        ratioMode = w;
+                        zoomScale = 1.0f;
+                        applyRatioMode();
+                        showHud("Ratio: " + ASPECT_NAMES[ratioMode]);
+                    }
+                }));
         dlg.setOnDismissListener(d -> endModal(token));
     }
 
     private void applyRatioMode() {
         if (mMediaPlayer == null) return;
-        if (ratioMode == 0) { mMediaPlayer.setAspectRatio(null); mMediaPlayer.setScale(0); }
-        else if (ratioMode == 1) { mMediaPlayer.setAspectRatio("16:9"); mMediaPlayer.setScale(0); }
-        else if (ratioMode == 2) { mMediaPlayer.setAspectRatio("4:3"); mMediaPlayer.setScale(0); }
-        else if (ratioMode == 3) { mMediaPlayer.setAspectRatio("1:1"); mMediaPlayer.setScale(0); }
-        else if (ratioMode == 4) {
-            mMediaPlayer.setAspectRatio(null);
-            float base = getBaseFitScale();
-            mMediaPlayer.setScale(base > 0f ? base * 1.35f : 1.35f);
-        } else {
-            mMediaPlayer.setAspectRatio(mVideoLayout.getWidth() + ":" + mVideoLayout.getHeight());
-            mMediaPlayer.setScale(0);
+        switch (ratioMode) {
+            case 0: mMediaPlayer.setAspectRatio(null); mMediaPlayer.setScale(0); break;
+            case 1: mMediaPlayer.setAspectRatio("16:9"); mMediaPlayer.setScale(0); break;
+            case 2: mMediaPlayer.setAspectRatio("4:3"); mMediaPlayer.setScale(0); break;
+            case 3: mMediaPlayer.setAspectRatio("1:1"); mMediaPlayer.setScale(0); break;
+            case 4: mMediaPlayer.setAspectRatio("21:9"); mMediaPlayer.setScale(0); break;
+            case 5: mMediaPlayer.setAspectRatio("18:9"); mMediaPlayer.setScale(0); break;
+            case 6:
+                mMediaPlayer.setAspectRatio(null);
+                float base = getBaseFitScale();
+                mMediaPlayer.setScale(base > 0f ? base * 1.35f : 1.35f);
+                break;
+            case 7:
+            default:
+                if (mVideoLayout != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
+                    mMediaPlayer.setAspectRatio(mVideoLayout.getWidth() + ":" + mVideoLayout.getHeight());
+                }
+                mMediaPlayer.setScale(0);
+                break;
         }
     }
 
     private void cycleAspectRatio() {
         if (mMediaPlayer == null) return;
-        ratioMode = (ratioMode + 1) % 6;
-        String[] names = {"Best Fit", "16:9", "4:3", "1:1", "Crop", "Stretch"};
+        ratioMode = (ratioMode + 1) % ASPECT_NAMES.length;
+        zoomScale = 1.0f;
         applyRatioMode();
-        showHud("Ratio: " + names[ratioMode]);
+        showHud("Ratio: " + ASPECT_NAMES[ratioMode]);
+    }
+
+    private void applyVideoTransform() {
+        if (mVideoLayout == null) return;
+        mVideoLayout.setRotation(videoRotationDeg);
+        float fitFactor = 1.0f;
+        if ((videoRotationDeg == 90 || videoRotationDeg == 270) && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
+            float lw = mVideoLayout.getWidth();
+            float lh = mVideoLayout.getHeight();
+            fitFactor = Math.min(lw / lh, lh / lw);
+        }
+        mVideoLayout.setScaleX((isMirrored ? -1f : 1f) * fitFactor);
+        mVideoLayout.setScaleY(fitFactor);
     }
 
     private float getBaseFitScale() {
@@ -1829,7 +2364,7 @@ public class PlayerActivity extends AppCompatActivity {
                             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
                                 if (os != null) {
                                     bmp.compress(Bitmap.CompressFormat.JPEG, 95, os);
-                                    Toast.makeText(this, "Saved to Pictures", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(this, "Saved to Pictures/SuiiPlayer", Toast.LENGTH_SHORT).show();
                                 }
                             }
                         }
@@ -1881,7 +2416,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (isLocked || !prefs.isGestureDblTap() || mMediaPlayer == null) return true;
-                float x = e.getX(), w = mVideoLayout.getWidth();
+                float x = e.getX(), w = Math.max(1, findViewById(R.id.touchOverlay).getWidth());
                 long step = prefs.getSeekSec() * 1000L;
                 long now = SystemClock.elapsedRealtime();
                 long basePos = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), now);
@@ -1904,10 +2439,12 @@ public class PlayerActivity extends AppCompatActivity {
                     if (mMediaPlayer.isPlaying()) {
                         mMediaPlayer.pause();
                         btnPlayPause.setImageResource(R.drawable.ic_play);
+                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
                         showHud("Pause");
                     } else {
                         mMediaPlayer.play();
                         btnPlayPause.setImageResource(R.drawable.ic_pause);
+                        updateMediaSessionState(PlaybackState.STATE_PLAYING);
                         showHud("Play");
                     }
                 }
@@ -1916,7 +2453,9 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onLongPress(MotionEvent e) {
                 if (!isLocked && prefs.isGestureLongPress() && mMediaPlayer != null) {
                     isLongPressing = true;
-                    mMediaPlayer.setRate(2.0f);
+                    float lpSpeed = prefs.getLongPressSpeed();
+                    mMediaPlayer.setRate(lpSpeed);
+                    tvFastBadge.setText(String.format(Locale.US, "%.2gx Fast Play", lpSpeed));
                     tvFastBadge.setVisibility(View.VISIBLE);
                 }
             }
@@ -2076,7 +2615,8 @@ public class PlayerActivity extends AppCompatActivity {
         scheduleHide();
     }
 
-    private void showHud(String t) {
+    @Override
+    public void showHud(String t) {
         handler.removeCallbacks(hideHudRun);
         tvGestureHud.setText(t);
         tvGestureHud.setVisibility(View.VISIBLE);
@@ -2106,8 +2646,12 @@ public class PlayerActivity extends AppCompatActivity {
                 long t = seekCoordinator.getAnchorTime(rawTime, SystemClock.elapsedRealtime());
                 long len = Math.max(totalLen, vi.duration);
                 if (rawTime < 0 && t == 0) return;
-                if (len > 3000 && t >= len - 1500) prefs.savePosition(vi.path, 0L);
-                else prefs.savePosition(vi.path, t);
+                if (len > 3000 && t >= len - 1500) {
+                    prefs.savePosition(vi.path, 0L);
+                    prefs.setCompleted(vi.path, true);
+                } else {
+                    prefs.savePosition(vi.path, t);
+                }
             }
         }
     }
@@ -2117,6 +2661,60 @@ public class PlayerActivity extends AppCompatActivity {
         if (tempVaultFile != null && tempVaultFile.exists()) tempVaultFile.delete();
         tempVaultFile = null;
     }
+
+    // --- PlayerDialogsHelper.Host implementation ---
+    @Override public PrefsManager getPrefs() { return prefs; }
+    @Override public MediaPlayer getMediaPlayer() { return mMediaPlayer; }
+    @Override public long getCurrentPositionMs() {
+        return mMediaPlayer != null ? seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime()) : 0L;
+    }
+    @Override public long getTotalLengthMs() {
+        return mMediaPlayer != null ? Math.max(totalLen, mMediaPlayer.getLength()) : totalLen;
+    }
+    @Override public VideoItem getCurrentItem() {
+        if (PlaylistHolder.currentList == null || PlaylistHolder.currentIndex < 0 || PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) return null;
+        return PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+    }
+    @Override public void seekImmediate(long posMs) {
+        requestSeek(posMs, true, true, true);
+        showHud("Jumped to " + fmt(posMs));
+    }
+    @Override public void applyEqualizer(MediaPlayer.Equalizer eq, int presetIdx) {
+        eqPresetIndex = presetIdx;
+        if (mMediaPlayer != null) mMediaPlayer.setEqualizer(eq);
+    }
+    @Override public void onSubtitleStyleChanged() {
+        rebuildLibVlcAndResume("Subtitle Style Applied");
+    }
+    @Override public void onVideoFilterChanged() {
+        rebuildLibVlcAndResume("Picture Filters Updated");
+    }
+    @Override public void onVideoRotationChanged(int degrees) {
+        videoRotationDeg = degrees % 360;
+        applyVideoTransform();
+    }
+    @Override public void scheduleSleepTimer(long delayMs, boolean atEndOfVideo, boolean atEndOfQueue) {
+        handler.removeCallbacks(sleepStopRun);
+        sleepAtEnd = atEndOfVideo;
+        sleepAtQueueEnd = atEndOfQueue;
+        if (!atEndOfVideo && !atEndOfQueue && delayMs > 0L) {
+            handler.postDelayed(sleepStopRun, delayMs);
+        }
+    }
+    @Override public void cancelSleepTimer() {
+        handler.removeCallbacks(sleepStopRun);
+        sleepAtEnd = false;
+        sleepAtQueueEnd = false;
+    }
+    @Override public boolean isSleepAtEnd() { return sleepAtEnd; }
+    @Override public boolean isSleepAtQueueEnd() { return sleepAtQueueEnd; }
+    @Override public int getVideoRotationDeg() { return videoRotationDeg; }
+    @Override public String buildDiagnosticsText() {
+        return MediaProbeHelper.buildDiagnosticsText(
+                getCurrentItem(), currentProbe, mCurrentMedia, activeDecoder,
+                decoderMode, prefs.getAudioOutputMode(), currentSpeed);
+    }
+    @Override public String formatTime(long ms) { return fmt(ms); }
 
     @Override
     protected void onStart() {
@@ -2138,8 +2736,10 @@ public class PlayerActivity extends AppCompatActivity {
         saveCurrentPos();
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         if (!isBgPlay && !pip) {
-            restoreSystemMuteIfNeeded();
-            if (mMediaPlayer != null && mMediaPlayer.isPlaying()) mMediaPlayer.pause();
+            if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+                mMediaPlayer.pause();
+                updateMediaSessionState(PlaybackState.STATE_PAUSED);
+            }
         }
     }
 
@@ -2160,7 +2760,14 @@ public class PlayerActivity extends AppCompatActivity {
         volumeRampHandler.removeCallbacksAndMessages(null);
         handler.removeCallbacksAndMessages(null);
         playerBgExec.shutdownNow();
-        restoreSystemMuteIfNeeded();
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
+            noisyReceiverRegistered = false;
+        }
+        if (mediaSession != null) {
+            try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
+            mediaSession = null;
+        }
         saveCurrentPos();
         if (focusListener != null) {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -2175,6 +2782,10 @@ public class PlayerActivity extends AppCompatActivity {
             }
             mMediaPlayer.release();
             mMediaPlayer = null;
+        }
+        if (mCurrentMedia != null) {
+            try { mCurrentMedia.release(); } catch (Exception ignored) {}
+            mCurrentMedia = null;
         }
         if (mLibVLC != null) { mLibVLC.release(); mLibVLC = null; }
         cleanupVaultPlay();

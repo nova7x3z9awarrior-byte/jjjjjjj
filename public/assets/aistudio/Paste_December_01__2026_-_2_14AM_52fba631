@@ -1,0 +1,1094 @@
+# Suii Player — Complete Offline Media Player Feature Expansion
+
+## Project Objective
+
+Upgrade the existing Android application, Suii Player / Nexa Player, into a comprehensive, powerful, feature-rich **fully offline media player**.
+
+The goal is to bring its functionality up to the standard of leading Android players such as VLC, MX Player, Just Player and other advanced local media players.
+
+This task is about implementing and improving the application's functionality. Make independent decisions about the UI and visual design.
+
+**IMPORTANT: Preserve the existing project, its working features, its playback engine, and all functionality that has already been requested. Do not remove existing features simply to simplify development.**
+
+---
+
+# 1. Mandatory Project Preservation
+
+Before changing anything:
+
+1. Inspect the complete existing source code and project structure.
+2. Identify all implemented features, their dependencies, settings and storage mechanisms.
+3. Identify incomplete features and existing bugs.
+4. Create a feature-preservation checklist.
+5. Implement new functionality without breaking existing functionality.
+
+### Existing features that must remain
+
+- Existing local video library.
+- Local folder browsing and media discovery.
+- Recently Added functionality.
+- Date-based sorting, including the existing fallback handling for recent videos.
+- Recent filter.
+- Favorites filter and favorite management.
+- Private Vault functionality.
+- Existing biometric protection and permissions.
+- Existing file-sharing support through FileProvider.
+- Existing playback screen and playback controls.
+- Existing LibVLC playback engine and its codec capabilities.
+- Existing playback settings and preferences.
+- Existing application navigation and internal functionality.
+
+Do not replace or remove a feature unless its replacement provides equivalent or better functionality and is verified to work.
+
+## 2. Offline-Only Requirement
+
+The application must work without an internet connection.
+
+All media must be accessed from the device's local storage or user-selected local folders.
+
+Requirements:
+
+- No online video streaming.
+- No online media libraries.
+- No cloud synchronization.
+- No online accounts or login.
+- No online metadata services.
+- No online subtitle downloading.
+- No online codec downloading.
+- No online advertisements.
+- No analytics or tracking services.
+- No dependency on an internet connection for normal operation.
+
+Do not introduce network-dependent functionality.
+
+The application must remain usable in airplane mode.
+
+---
+
+# 3. Advanced Local Media Library
+
+Implement a complete local media management system.
+
+### Media discovery
+
+- Automatically discover supported local video and audio files.
+- Scan internal storage.
+- Support user-selected external folders and SD-card locations where accessible.
+- Use Android's Storage Access Framework and MediaStore appropriately.
+- Allow users to select and add specific folders.
+- Support manual rescanning.
+- Support refreshing the media library.
+- Detect newly added media.
+- Detect removed or relocated media.
+- Avoid duplicate entries.
+- Avoid scanning inaccessible or irrelevant system directories.
+- Handle large media libraries efficiently.
+- Preserve access to previously selected folders where Android permits it.
+
+### Organization
+
+Support:
+
+- All Videos.
+- All Audio Files.
+- Recently Played.
+- Recently Added.
+- Favorites.
+- Folders.
+- Private Vault.
+- Continue Watching.
+- Unplayed Videos.
+- Long Videos.
+- Short Videos.
+
+### Sorting
+
+Provide:
+
+- Name: A–Z.
+- Name: Z–A.
+- Date Added: newest first.
+- Date Added: oldest first.
+- Date Modified.
+- Duration: shortest first.
+- Duration: longest first.
+- File Size: smallest first.
+- File Size: largest first.
+- Last Played.
+- Custom ordering where practical.
+
+### Search and filtering
+
+- Search by filename.
+- Search by folder.
+- Search by media title.
+- Filter by duration.
+- Filter by file type.
+- Filter by file size.
+- Filter by recently played.
+- Filter by favorites.
+- Filter by resolution where metadata is available.
+
+### Media information
+
+Read and display available metadata:
+
+- Filename.
+- File path or location.
+- File size.
+- Duration.
+- Resolution.
+- Video codec.
+- Audio codec.
+- Frame rate.
+- Bitrate.
+- Audio channel count.
+- Audio sample rate.
+- Aspect ratio.
+- Container format.
+- Available subtitle tracks.
+- Available audio tracks.
+- File modification date.
+
+Do not fabricate metadata when it cannot be read.
+
+---
+
+# 4. Advanced Video Playback
+
+Implement reliable and comprehensive playback functionality.
+
+### Essential playback controls
+
+- Play.
+- Pause.
+- Resume.
+- Stop.
+- Restart current video.
+- Previous video.
+- Next video.
+- Seek forward.
+- Seek backward.
+- Accurate seeking through the timeline.
+- Fast seeking.
+- Continuous scrubbing.
+- Display current playback time.
+- Display total duration.
+- Display remaining time.
+- Display playback percentage.
+
+### Seeking customization
+
+Allow configurable seek intervals, including:
+
+- 5 seconds.
+- 10 seconds.
+- 15 seconds.
+- 30 seconds.
+- 60 seconds.
+
+Requirements:
+
+- Support fast and accurate seeking.
+- Prevent overlapping seek operations from producing incorrect playback positions.
+- Prioritize the most recent seek request.
+- Avoid unnecessary decoder resets.
+- Avoid freezing after seeking.
+- Avoid audio/video desynchronization.
+- Restore normal playback smoothly after seeking.
+
+### Playback speed
+
+Support adjustable playback speeds, including:
+
+- 0.25x.
+- 0.5x.
+- 0.75x.
+- 1.0x.
+- 1.25x.
+- 1.5x.
+- 1.75x.
+- 2.0x.
+- 2.5x.
+- 3.0x.
+- 4.0x, where supported.
+
+Allow a custom speed where practical.
+
+Additional requirements:
+
+- Preserve audio pitch when changing speed, where supported.
+- Maintain audio/video synchronization.
+- Avoid unnecessary audio distortion.
+- Restore normal speed correctly.
+- Remember the user's preferred speed if enabled.
+
+### Repeat and playlist playback
+
+- Repeat current video.
+- Repeat all videos.
+- Repeat off.
+- Shuffle playback.
+- Sequential playback.
+- Play next video automatically.
+- Play previous video.
+- Queue videos.
+- Add videos to a temporary playlist.
+- Create and manage local playlists.
+- Reorder playlist items.
+- Remove individual items from a playlist.
+- Clear the playlist.
+- Continue playing from the current folder or queue.
+- Support playback of videos from the same folder.
+
+### Additional playback functions
+
+- Resume from the last playback position.
+- Remember playback position separately for each file.
+- Allow users to enable or disable automatic resume.
+- Allow users to clear saved playback positions.
+- Automatically mark completed videos.
+- Provide an option to restart completed videos.
+- Support configurable skip intervals.
+- Support A–B repeat for repeating a selected section.
+- Support frame-by-frame movement if the playback engine permits it.
+- Support taking a screenshot of the current video frame if supported.
+- Provide playback error recovery.
+
+---
+
+# 5. Decoder and Hardware Acceleration
+
+This is a critical section.
+
+Preserve the existing LibVLC 3.5.1 integration and its existing codec support.
+
+Do not replace LibVLC with another playback engine without first proving that a necessary feature cannot be implemented reliably with the existing engine.
+
+### Decoder modes
+
+Provide:
+
+1. Automatic decoder selection.
+2. Hardware decoding.
+3. Software decoding.
+
+Where supported, provide appropriate decoder fallback.
+
+### Requirements
+
+- Detect available hardware decoding capabilities.
+- Detect supported codecs and profiles.
+- Prefer hardware decoding when it is compatible and reliable.
+- Fall back to software decoding when hardware decoding fails.
+- Handle unsupported formats gracefully.
+- Avoid black screens.
+- Avoid audio-only playback when a video track should be rendered.
+- Avoid crashes caused by unsupported decoder configurations.
+- Avoid excessive CPU and memory usage.
+- Release decoder resources correctly.
+- Avoid unnecessarily recreating the player during playback.
+- Provide reliable playback on different Android devices.
+
+Where possible, allow users to select decoder preferences for individual files.
+
+Do not claim that every codec is hardware accelerated. Hardware support depends on the device, Android version, codec profile, resolution and decoder implementation.
+
+---
+
+# 6. Video Format and Codec Compatibility
+
+Provide broad compatibility using the existing LibVLC capabilities.
+
+### Video codecs to support and test
+
+- H.264 / AVC.
+- H.265 / HEVC.
+- MPEG-4 Part 2.
+- MPEG-2.
+- MPEG-1.
+- H.263.
+- VP8.
+- VP9.
+- AV1.
+- MJPEG.
+- DivX / Xvid.
+- WMV / VC-1.
+- RealVideo / RMVB, where supported by the engine.
+
+### Container formats
+
+Support and test:
+
+- MP4.
+- MKV.
+- AVI.
+- MOV.
+- M4V.
+- 3GP.
+- WebM.
+- FLV.
+- MPEG-TS.
+- M2TS.
+- MPEG-PS.
+- OGG / OGM.
+- ASF.
+- WMV.
+- VOB.
+- MPG / MPEG.
+
+### Resolution and frame-rate compatibility
+
+Test:
+
+- 240p.
+- 360p.
+- 480p.
+- 720p HD.
+- 1080p Full HD.
+- 1440p where device capabilities permit.
+- 2160p / 4K where device capabilities permit.
+
+Test common frame rates:
+
+- 24 FPS.
+- 25 FPS.
+- 30 FPS.
+- 50 FPS.
+- 60 FPS.
+- Higher frame rates where hardware permits.
+
+The application must detect limitations instead of promising playback that the device cannot handle.
+
+### HDR
+
+Where supported by the device and decoder:
+
+- HDR10.
+- HDR10+.
+- Dolby Vision.
+
+Handle unsupported HDR content safely and provide an appropriate fallback where possible.
+
+Do not claim HDR support unless it is verified on compatible hardware.
+
+---
+
+# 7. Audio Codec Compatibility
+
+Support and test the following audio formats through the existing playback engine and available decoders:
+
+- MP3.
+- AAC.
+- AAC-LC.
+- HE-AAC.
+- AC-3.
+- E-AC-3.
+- DTS.
+- DTS-HD.
+- Dolby TrueHD.
+- FLAC.
+- ALAC.
+- WAV.
+- PCM.
+- Opus.
+- Vorbis.
+- WMA.
+- AMR.
+- APE.
+- MP1.
+- MP2.
+- AIFF.
+
+Where supported, handle:
+
+- Stereo audio.
+- Mono audio.
+- 5.1 surround audio.
+- Multichannel audio.
+- Different audio sample rates.
+- Different audio bitrates.
+
+Provide appropriate downmixing when multichannel audio must be played through stereo output.
+
+Do not advertise passthrough or surround functionality unless the Android device and output hardware actually support it.
+
+---
+
+# 8. Multiple Audio Tracks
+
+For media files containing multiple audio tracks:
+
+- Detect all available audio tracks.
+- Display available track languages when metadata exists.
+- Allow manual track selection.
+- Switch audio tracks during playback.
+- Remember the preferred audio language.
+- Automatically select the preferred language when available.
+- Provide an option to select the default track.
+- Support disabling an audio track where appropriate.
+
+### Audio adjustments
+
+- Audio volume control.
+- Volume amplification where supported.
+- Audio delay adjustment.
+- Audio synchronization correction.
+- Audio channel selection where supported.
+- Stereo downmixing.
+- Left/right channel handling where supported.
+
+Audio delay must be adjustable in both directions.
+
+Provide a reset option.
+
+---
+
+# 9. Advanced Subtitle System
+
+Subtitle functionality should be comprehensive.
+
+### Embedded subtitles
+
+- Detect embedded subtitle tracks.
+- List available subtitle languages.
+- Switch between subtitle tracks.
+- Enable subtitles.
+- Disable subtitles.
+- Remember subtitle preferences.
+- Automatically select preferred subtitle language when available.
+
+### External subtitles
+
+Support loading local subtitle files.
+
+Provide compatibility testing for:
+
+- SRT.
+- ASS.
+- SSA.
+- VTT / WebVTT.
+- SUB.
+- MicroDVD.
+- SAMI / SMI.
+- TTML.
+- Other formats supported by LibVLC.
+
+Where applicable, support bitmap subtitles such as VobSub and PGS through the existing playback engine.
+
+### Subtitle customization
+
+Provide:
+
+- Subtitle font size.
+- Subtitle font family where supported.
+- Subtitle color.
+- Subtitle background.
+- Subtitle outline.
+- Subtitle shadow.
+- Subtitle position.
+- Subtitle vertical offset.
+- Subtitle alignment.
+- Subtitle opacity where supported.
+- Subtitle bold styling.
+- Subtitle timing synchronization.
+- Subtitle delay adjustment.
+- Reset subtitle settings.
+
+### Subtitle synchronization
+
+Allow users to move subtitles forward or backward in time.
+
+Provide practical adjustment intervals, such as 0.1 seconds and 0.5 seconds.
+
+### Automatic subtitle loading
+
+- Search for matching subtitle files in the same local folder.
+- Match subtitle filenames with the video filename.
+- Support multiple subtitle files for the same video.
+- Avoid selecting unrelated subtitles.
+- Allow manual selection when multiple matches exist.
+
+Do not download subtitles from the internet.
+
+---
+
+# 10. Video Display and Image Adjustments
+
+Provide video display controls.
+
+### Aspect ratio
+
+- Original.
+- Fit.
+- Fill.
+- Crop.
+- Stretch.
+- 16:9.
+- 4:3.
+- Custom aspect ratio where practical.
+
+### Zoom and positioning
+
+- Pinch-to-zoom.
+- Zoom in.
+- Zoom out.
+- Reset zoom.
+- Pan the video.
+- Center the video.
+- Fit video to display.
+
+### Rotation
+
+- Automatic rotation.
+- Portrait.
+- Landscape.
+- 90-degree rotation.
+- 180-degree rotation.
+- 270-degree rotation.
+- Reset rotation.
+
+### Video filters
+
+Where supported by LibVLC, provide:
+
+- Brightness.
+- Contrast.
+- Saturation.
+- Hue.
+- Gamma.
+- Deinterlacing.
+- Video orientation correction.
+
+Allow users to reset adjustments and optionally remember them per video.
+
+Do not apply expensive filters unnecessarily.
+
+---
+
+# 11. Gesture Functionality
+
+Provide configurable playback gestures.
+
+### Horizontal gestures
+
+- Seek forward.
+- Seek backward.
+- Fine seeking where practical.
+- Double-tap seeking.
+- Configurable double-tap seek interval.
+
+### Vertical gestures
+
+- Adjust brightness.
+- Adjust volume.
+
+Allow users to enable or disable each gesture independently.
+
+### Other gestures
+
+- Double-tap play/pause.
+- Long-press temporary playback speed increase, where supported.
+- Pinch-to-zoom.
+- Pan after zoom.
+- Swipe to adjust subtitle timing where practical.
+- Subtitle size adjustment gestures.
+
+Prevent accidental gestures from interfering with normal playback controls.
+
+Provide a touch-lock function to prevent unintended interactions during playback.
+
+---
+
+# 12. Advanced Audio Features
+
+Add useful audio-focused functionality.
+
+- Audio-only playback for supported local audio files.
+- Continue audio playback when the video is not visible, if the user enables it.
+- Background audio playback.
+- Audio focus management.
+- Pause or respond appropriately when headphones or Bluetooth audio devices disconnect.
+- Support wired headset media buttons.
+- Support Bluetooth headset media buttons.
+- Handle incoming calls and audio interruptions appropriately.
+- Restore playback after temporary interruptions where appropriate.
+
+### Equalizer
+
+Where supported by Android audio effects or the playback engine, provide:
+
+- Enable/disable equalizer.
+- Bass enhancement.
+- Treble adjustment where supported.
+- Preset equalizer profiles.
+- Custom equalizer profiles.
+- Save custom presets.
+- Reset equalizer.
+
+Possible presets:
+
+- Normal.
+- Classical.
+- Dance.
+- Flat.
+- Hip-Hop.
+- Jazz.
+- Pop.
+- Rock.
+- Vocal.
+
+Do not claim that audio effects are active when the device or playback path does not support them.
+
+---
+
+# 13. Picture-in-Picture and Background Playback
+
+Implement Android Picture-in-Picture where supported.
+
+Requirements:
+
+- Enter PiP during video playback.
+- Continue playback when entering PiP.
+- Handle pause and resume correctly.
+- Handle next and previous controls where appropriate.
+- Maintain correct playback position.
+- Handle lifecycle transitions.
+- Restore normal playback correctly when leaving PiP.
+
+Background playback:
+
+- Allow users to choose whether playback continues when leaving the player.
+- Support audio-only background playback.
+- Pause appropriately when required by audio focus.
+- Handle application lifecycle changes correctly.
+- Avoid leaking activities, surfaces or player resources.
+
+Respect Android version and device limitations.
+
+---
+
+# 14. Playback Settings
+
+Provide a comprehensive settings system with persistent preferences.
+
+### General playback
+
+- Autoplay next video.
+- Resume from last position.
+- Remember playback speed.
+- Remember aspect ratio.
+- Remember subtitle selection.
+- Remember audio track.
+- Remember playback position.
+- Mark completed videos.
+- Restart completed videos.
+- Default seek interval.
+- Default playback speed.
+- Default volume behavior.
+- Screen-on during playback.
+- Automatic orientation.
+- Playback history enable/disable.
+- Clear playback history.
+
+### Decoder settings
+
+- Automatic decoder.
+- Hardware decoder.
+- Software decoder.
+- Hardware fallback behavior.
+- Decoder diagnostics.
+- Per-file decoder preference where practical.
+
+### Subtitle settings
+
+- Enable subtitles by default.
+- Preferred subtitle language.
+- Default subtitle size.
+- Default subtitle color.
+- Default subtitle position.
+- Default subtitle delay.
+- Automatic external subtitle loading.
+- Reset subtitle preferences.
+
+### Audio settings
+
+- Preferred audio language.
+- Default volume.
+- Volume amplification where supported.
+- Audio delay.
+- Equalizer enable/disable.
+- Remember audio settings.
+- Reset audio settings.
+
+### Gesture settings
+
+- Enable/disable individual gestures.
+- Seek interval.
+- Brightness gesture.
+- Volume gesture.
+- Double-tap action.
+- Touch lock behavior.
+
+### Library settings
+
+- Automatic scanning.
+- Manual scanning.
+- Selected folders.
+- Excluded folders.
+- Sorting preference.
+- Default library category.
+- Recently Added behavior.
+- Recent history management.
+- Favorites management.
+
+### Privacy settings
+
+- Private Vault access.
+- Biometric authentication.
+- Private Vault management.
+- App lock where already supported.
+- Hide private media from normal library scanning.
+- Clear temporary playback data where safe.
+
+---
+
+# 15. Private Vault and File Management
+
+Preserve the existing Private Vault and improve its reliability.
+
+Requirements:
+
+- Move local media into the vault.
+- Remove media from the vault and restore it to a selected location.
+- Protect access using the existing biometric mechanism.
+- Handle biometric authentication failures.
+- Prevent unauthorized access to private files.
+- Avoid exposing private thumbnails or metadata in normal media listings.
+- Maintain correct file permissions.
+- Handle interrupted file moves safely.
+- Avoid data loss during vault operations.
+- Confirm destructive actions.
+- Keep file paths and database records synchronized.
+
+If the existing vault is not encrypted at rest, evaluate a safe Android Keystore-backed encryption implementation using authenticated encryption, with a migration plan that preserves existing files. Never silently replace or delete existing vault data.
+
+### File operations
+
+- Rename local media files.
+- Delete files with confirmation.
+- Share files using Android's supported sharing mechanism.
+- View file details.
+- Copy file path where permitted.
+- Open files from external applications.
+- Handle missing or inaccessible files gracefully.
+
+Never delete a file simply because a scan cannot access it.
+
+---
+
+# 16. Chapters, Bookmarks and Playback History
+
+Where metadata and engine capabilities permit:
+
+- Detect embedded chapters.
+- Display chapter information.
+- Jump to the previous chapter.
+- Jump to the next chapter.
+- Navigate to a selected chapter.
+
+Bookmarks:
+
+- Add a bookmark at the current position.
+- Add an optional bookmark title.
+- Display saved bookmarks.
+- Jump to a bookmark.
+- Edit bookmarks.
+- Delete bookmarks.
+
+Playback history:
+
+- Record recently played files.
+- Record last played time.
+- Record last playback position.
+- Track completion.
+- Continue Watching.
+- Clear individual history entries.
+- Clear all history.
+
+All information must be stored locally.
+
+---
+
+# 17. Sleep Timer and Automatic Actions
+
+Implement an offline sleep timer.
+
+Options:
+
+- Stop playback after a specified duration.
+- Stop playback at the end of the current video.
+- Stop after the current playlist.
+- Pause after a specified duration where practical.
+
+Allow users to cancel or reset the timer.
+
+Automatic actions:
+
+- Play next video.
+- Stop after current video.
+- Repeat current video.
+- Repeat playlist.
+- Return to the previous playback state where appropriate.
+
+---
+
+# 18. Performance and Stability
+
+Performance is a core requirement.
+
+Optimize for real Android hardware, including devices with limited memory and processing power.
+
+The existing target device for validation is an Infinix Hot 50i with 6 GB RAM and Android 14.
+
+### Requirements
+
+- Smooth playback.
+- Reliable video rendering, including very short videos of approximately 4–5 seconds.
+- Correct audio/video synchronization.
+- Immediate and responsive seeking.
+- No stuttering after repeated seeking.
+- No unnecessary player restarts.
+- No black video frames when audio is playing.
+- No unnecessary decoder initialization.
+- Efficient media scanning.
+- Efficient thumbnail loading.
+- Avoid loading an entire media library into memory unnecessarily.
+- Avoid memory leaks.
+- Avoid excessive background processing.
+- Avoid unnecessary battery consumption.
+- Correct handling of player lifecycle.
+- Correct release of media, decoder, surface and player resources.
+- Handle device rotation and activity recreation safely.
+- Handle low-memory situations.
+- Handle corrupted or partially downloaded local files safely.
+
+Do not sacrifice playback reliability for theoretical performance improvements.
+
+---
+
+# 19. Diagnostics and Error Handling
+
+Provide reliable internal diagnostics.
+
+Where appropriate, identify:
+
+- Current video codec.
+- Current audio codec.
+- Container format.
+- Resolution.
+- Frame rate.
+- Decoder type.
+- Hardware/software decoding status.
+- Audio track.
+- Subtitle track.
+- Playback speed.
+- Playback position.
+- Dropped frames where measurable.
+- Decoder errors.
+- Playback errors.
+
+Error handling should:
+
+- Identify unsupported formats.
+- Identify missing files.
+- Handle invalid media.
+- Handle corrupted files.
+- Handle unsupported audio tracks.
+- Handle unsupported subtitles.
+- Recover from decoder errors where possible.
+- Provide a useful explanation when playback cannot proceed.
+
+Do not silently ignore playback failures.
+
+---
+
+# 20. Technical Constraints
+
+The current project uses:
+
+- Java Android application.
+- Existing Android application architecture.
+- Existing LibVLC 3.5.1 integration.
+- Existing application package and namespace.
+- Existing application identity and versioning.
+
+Preserve the current architecture unless a justified technical improvement is necessary.
+
+Important restrictions:
+
+1. Do not blindly migrate to ExoPlayer or Media3.
+2. Do not remove LibVLC codec support.
+3. Do not remove existing dependencies without proving they are unnecessary.
+4. Do not add unnecessary third-party libraries.
+5. Avoid unnecessary permissions.
+6. Use Android-compatible storage APIs.
+7. Store settings and history locally.
+8. Keep the application functional without internet access.
+9. Maintain compatibility with the project's existing Android API range.
+10. Keep ARM64 compatibility and optimize resource usage.
+
+If a requested feature is not supported by the existing LibVLC version, investigate the available API and dependencies before proposing an alternative.
+
+Do not introduce a second playback engine merely to claim broader codec support.
+
+---
+
+# 21. Testing and Verification
+
+Do not consider a feature complete merely because its code compiles.
+
+Create and execute a proper test checklist.
+
+### Playback tests
+
+- Short video: 4–5 seconds.
+- Short video: 10–15 seconds.
+- Medium-length video.
+- Long video.
+- Audio-only media.
+- Multiple audio tracks.
+- Embedded subtitles.
+- External subtitles.
+- Different resolutions.
+- Different frame rates.
+- Different video codecs.
+- Different audio codecs.
+- Corrupted media.
+- Unsupported media.
+
+### Seeking tests
+
+- Seek from 2:00 to 5:00.
+- Immediately seek from 5:00 back to 2:00.
+- Repeat seeking multiple times.
+- Drag the timeline continuously.
+- Seek near the beginning.
+- Seek near the end.
+- Seek in short videos.
+- Verify that playback resumes without freezing or stuttering.
+
+### Feature tests
+
+- Playback speed.
+- Audio track switching.
+- Subtitle switching.
+- Subtitle synchronization.
+- Audio delay.
+- Zoom and aspect ratio.
+- Rotation.
+- Gesture controls.
+- Touch lock.
+- Repeat and shuffle.
+- Playlists.
+- Resume playback.
+- Bookmarks.
+- Private Vault.
+- Biometric protection.
+- PiP.
+- Background audio.
+- File operations.
+- Library rescanning.
+- Favorites and Recent filters.
+- Recently Added sorting.
+
+### Offline tests
+
+- Enable airplane mode.
+- Launch the application.
+- Scan local media.
+- Play local videos.
+- Play local audio.
+- Load local subtitles.
+- Change settings.
+- Use playlists.
+- Use Private Vault.
+- Confirm that all core features remain functional without internet access.
+
+---
+
+# 22. Implementation Strategy
+
+Work in phases.
+
+**Phase 1 — Inspection and preservation**
+- Inspect the existing project.
+- Document current functionality.
+- Identify bugs and incomplete features.
+- Create a preservation checklist.
+
+**Phase 2 — Playback reliability**
+- Fix video rendering.
+- Fix seeking responsiveness.
+- Fix repeated-seeking stutter.
+- Fix synchronization and decoder fallback.
+- Verify short-video playback.
+
+**Phase 3 — Media compatibility**
+- Verify container and codec support.
+- Improve track detection.
+- Improve audio and subtitle handling.
+- Add decoder diagnostics.
+
+**Phase 4 — Playback features**
+- Implement advanced playback controls.
+- Implement playlists, bookmarks and chapters.
+- Implement audio adjustments.
+- Implement video adjustments.
+- Implement gesture customization.
+
+**Phase 5 — Library and privacy**
+- Improve local media scanning.
+- Improve sorting and filtering.
+- Improve playback history.
+- Preserve and improve Private Vault.
+- Verify biometric protection and file operations.
+
+**Phase 6 — Settings and additional functionality**
+- Implement persistent playback preferences.
+- Implement sleep timer.
+- Implement PiP and background playback.
+- Implement remaining supported features.
+
+**Phase 7 — Optimization and final testing**
+- Optimize performance.
+- Test on real Android hardware.
+- Run the complete regression checklist.
+- Build the final APK.
+
+---
+
+# 23. Final Deliverables
+
+At completion, provide:
+
+1. A summary of all existing functionality preserved.
+2. A list of newly implemented features.
+3. A list of modified and newly created source files.
+4. Codec and container compatibility results.
+5. Decoder compatibility results.
+6. A list of features that could not be implemented and the technical reasons.
+7. Playback test results.
+8. Offline test results.
+9. Performance and stability observations.
+10. Build result and generated APK information.
+
+**Do not claim that a feature works unless it has actually been implemented and tested. Clearly distinguish between implemented, partially supported, device-dependent and not implemented functionality.**
+
+## Final Instruction
+
+Build this as a complete, reliable, feature-rich offline Android media player—not just a basic video player.
+
+Preserve all existing working functionality and every previously requested requirement. Prioritize playback reliability, codec compatibility, responsive seeking, stable decoding, efficient resource usage, privacy and complete offline operation.
+
+Inspect first, plan carefully, implement in phases, test thoroughly, and do not remove existing functionality to make development easier.

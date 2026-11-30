@@ -15,7 +15,16 @@
         android:id="@+id/thumbContainer"
         android:layout_width="134dp"
         android:layout_height="76dp"
-        android:background="#181C26">
+        android:background="#141821">
+
+        <ImageView
+            android:id="@+id/ivAudioPlaceIcon"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_centerInParent="true"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_music_stage"
+            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/ivThumb"
@@ -85,7 +94,7 @@
             android:ellipsize="end"
             android:lineSpacingExtra="2dp"
             android:maxLines="3"
-            android:textColor="#E5E7EB"
+            android:textColor="@color/nexa_text_primary"
             android:textSize="13.5sp" />
 
         <LinearLayout
@@ -100,7 +109,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="00:00"
-                android:textColor="#8B93A1"
+                android:textColor="@color/nexa_text_secondary"
                 android:textSize="12sp" />
 
             <TextView
@@ -129,6 +138,15 @@
                 android:textColor="#FFFFFF"
                 android:textSize="8.5sp"
                 android:textStyle="bold"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/ivCompletedBadge"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginStart="5dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_check_circle"
                 android:visibility="gone" />
 
             <ImageView

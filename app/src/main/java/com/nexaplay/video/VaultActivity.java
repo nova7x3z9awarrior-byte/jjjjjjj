@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.TypedValue;
@@ -93,7 +94,7 @@ public class VaultActivity extends AppCompatActivity {
         findViewById(R.id.btnVaultBack).setOnClickListener(v -> onBackPressed());
         findViewById(R.id.btnVaultInfo).setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Private Folder")
-                .setMessage("Videos here are encrypted with AES-256 and hidden from all gallery apps.")
+                .setMessage("Media files here are encrypted with AES-256 and hidden from all gallery apps.")
                 .setPositiveButton("OK", null)));
         btnForgotPin.setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Reset PIN")
@@ -150,7 +151,8 @@ public class VaultActivity extends AppCompatActivity {
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 t.setGravity(Gravity.CENTER);
                 GradientDrawable gd = new GradientDrawable();
-                gd.setColor(0xFF161922);
+                gd.setColor(0xFF141821);
+                gd.setStroke(UiHelper.dp(this, 1), 0xFF222938);
                 gd.setCornerRadius(radius);
                 t.setBackground(gd);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, keyH, 1f);
@@ -265,24 +267,40 @@ public class VaultActivity extends AppCompatActivity {
     }
 
     private void encryptSelected() {
-        if (pickedPaths.isEmpty() || openPickerFolder == null) { Toast.makeText(this, "Select videos first", Toast.LENGTH_SHORT).show(); return; }
+        if (pickedPaths.isEmpty() || openPickerFolder == null) { Toast.makeText(this, "Select items first", Toast.LENGTH_SHORT).show(); return; }
         ArrayList<VideoItem> targets = new ArrayList<>();
         for (VideoItem v : openPickerFolder.videos) if (pickedPaths.contains(v.path)) targets.add(v);
-        AlertDialog waitDlg = showWaitDialog("Locking", "Securing videos...");
+        AlertDialog waitDlg = showWaitDialog("Locking", "Securing media...");
         new Thread(() -> {
             ArrayList<Uri> delUris = new ArrayList<>();
             int ok = 0;
             for (VideoItem item : targets) {
                 if (vault.encryptIntoVault(item)) { ok++; continue; }
-                if (item.id != null) {
+                Uri uri = null;
+                boolean isSaf = item.path != null && item.path.startsWith("content://");
+                if (isSaf) {
+                    uri = Uri.parse(item.path);
+                } else if (item.id != null) {
+                    try {
+                        Uri base = item.isAudioOnly ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                        uri = ContentUris.withAppendedId(base, Long.parseLong(item.id));
+                    } catch (Exception ignored) {}
+                }
+                if (uri != null) {
                     File tmp = null;
                     try {
-                        Uri uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, Long.parseLong(item.id));
                         tmp = new File(getCacheDir(), "vtmp_" + System.nanoTime());
                         try (InputStream in = getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(tmp)) {
                             if (in != null) { byte[] b = new byte[262144]; int n; while ((n = in.read(b)) != -1) out.write(b, 0, n); }
                         }
-                        if (vault.encryptImportedFile(item, tmp)) { ok++; delUris.add(uri); }
+                        if (vault.encryptImportedFile(item, tmp)) {
+                            ok++;
+                            if (isSaf) {
+                                try { DocumentsContract.deleteDocument(getContentResolver(), uri); } catch (Exception ignored) {}
+                            } else {
+                                delUris.add(uri);
+                            }
+                        }
                     } catch (Exception ignored) {} finally { if (tmp != null) tmp.delete(); }
                 }
             }
@@ -294,7 +312,7 @@ public class VaultActivity extends AppCompatActivity {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !delUris.isEmpty()) {
                     try { startIntentSenderForResult(MediaStore.createDeleteRequest(getContentResolver(), delUris).getIntentSender(), 420, null, 0, 0, 0); } catch (Exception ignored) {}
                 }
-                Toast.makeText(this, finalOk + " video(s) locked", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, finalOk + " item(s) locked", Toast.LENGTH_SHORT).show();
                 renderVaultView();
             });
         }).start();

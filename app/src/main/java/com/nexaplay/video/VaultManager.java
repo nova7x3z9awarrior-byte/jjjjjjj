@@ -127,6 +127,7 @@ public class VaultManager {
     }
 
     public boolean encryptIntoVault(VideoItem item) {
+        if (item == null || item.path == null || item.path.startsWith("content://")) return false;
         File src = new File(item.path);
         if (!src.isFile()) return false;
         if (hasAllFiles()) {
@@ -231,7 +232,7 @@ public class VaultManager {
     private File decryptToTemp(VideoItem item) {
         File src = new File(getVaultDir(), item.vaultFileName);
         if (!src.isFile()) return null;
-        String ext = item.title != null && item.title.contains(".") ? item.title.substring(item.title.lastIndexOf('.')) : ".mp4";
+        String ext = item.title != null && item.title.contains(".") ? item.title.substring(item.title.lastIndexOf('.')) : (item.isAudioOnly ? ".mp3" : ".mp4");
         File temp = new File(context.getCacheDir(), "vault_play_" + UUID.randomUUID() + ext);
         try (FileInputStream fis = new FileInputStream(src); FileOutputStream fos = new FileOutputStream(temp)) {
             byte[] hdr = new byte[4];
@@ -267,12 +268,39 @@ public class VaultManager {
         } catch (Exception e) { temp.delete(); return null; }
     }
 
+    private File resolveRestoreDestination(VideoItem item) {
+        if (item.path != null && !item.path.startsWith("content://") && !item.path.isEmpty()) {
+            File target = new File(item.path);
+            return makeUniqueDestination(target);
+        }
+        File dir = Environment.getExternalStoragePublicDirectory(
+                item.isAudioOnly ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES);
+        File restoredDir = new File(dir, "SuiiPlayer");
+        if (!restoredDir.exists()) restoredDir.mkdirs();
+        String safeTitle = item.title != null && !item.title.isEmpty() ? item.title : ("restored_" + System.currentTimeMillis() + (item.isAudioOnly ? ".mp3" : ".mp4"));
+        return makeUniqueDestination(new File(restoredDir, safeTitle));
+    }
+
+    static File makeUniqueDestination(File target) {
+        if (!target.exists()) return target;
+        File parent = target.getParentFile();
+        String name = target.getName();
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) {
+            File cand = new File(parent, stem + " (" + i + ")" + ext);
+            if (!cand.exists()) return cand;
+        }
+        return new File(parent, stem + "_" + System.currentTimeMillis() + ext);
+    }
+
     public boolean restoreFromVault(VideoItem item) {
         File pub = new File(getPublicVaultDir(), item.vaultFileName);
         File hdr = new File(getVaultDir(), item.vaultFileName + ".hdr");
         if (pub.isFile() && hdr.isFile()) {
             if (!restoreHeaderInPlace(pub, hdr)) return false;
-            File dst = new File(item.path);
+            File dst = resolveRestoreDestination(item);
             if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
             if (pub.renameTo(dst)) {
                 hdr.delete();
@@ -285,7 +313,7 @@ public class VaultManager {
         File temp = decryptToTemp(item);
         if (temp == null) return false;
         try {
-            File dst = new File(item.path);
+            File dst = resolveRestoreDestination(item);
             if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
             try (FileInputStream fis = new FileInputStream(temp); FileOutputStream fos = new FileOutputStream(dst)) {
                 byte[] buf = new byte[262144];
@@ -294,6 +322,7 @@ public class VaultManager {
             }
             new File(getVaultDir(), item.vaultFileName).delete();
             removeMeta(item.vaultFileName);
+            MediaScannerConnection.scanFile(context, new String[]{dst.getAbsolutePath()}, null, null);
             return true;
         } catch (Exception e) { return false; } finally { temp.delete(); }
     }
@@ -316,6 +345,8 @@ public class VaultManager {
             o.put("date", System.currentTimeMillis() / 1000L);
             o.put("width", item.width);
             o.put("height", item.height);
+            o.put("audioOnly", item.isAudioOnly);
+            o.put("mimeType", item.mimeType);
             o.put("vaultFile", encName);
             arr.put(o);
             prefs.edit().putString("vault_meta", arr.toString()).commit();
@@ -347,6 +378,8 @@ public class VaultManager {
                 v.dateAdded = o.optLong("date");
                 v.width = o.optInt("width");
                 v.height = o.optInt("height");
+                v.isAudioOnly = o.optBoolean("audioOnly", false);
+                v.mimeType = o.optString("mimeType", null);
                 v.vaultFileName = o.optString("vaultFile");
                 v.isVaultItem = true;
                 if (new File(getVaultDir(), v.vaultFileName).isFile() || new File(getPublicVaultDir(), v.vaultFileName).isFile()) list.add(v);

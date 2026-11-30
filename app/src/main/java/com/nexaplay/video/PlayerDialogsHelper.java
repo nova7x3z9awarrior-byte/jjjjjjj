@@ -1,0 +1,808 @@
+package com.nexaplay.video;
+
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import org.videolan.libvlc.MediaPlayer;
+import java.util.ArrayList;
+import java.util.Locale;
+
+final class PlayerDialogsHelper {
+    interface Host {
+        int beginModal();
+        void endModal(int token);
+        PrefsManager getPrefs();
+        MediaPlayer getMediaPlayer();
+        long getCurrentPositionMs();
+        long getTotalLengthMs();
+        VideoItem getCurrentItem();
+        void seekImmediate(long posMs);
+        void showHud(String msg);
+        void applyEqualizer(MediaPlayer.Equalizer eq, int presetIdx);
+        void onSubtitleStyleChanged();
+        void onVideoFilterChanged();
+        void onVideoRotationChanged(int degrees);
+        void scheduleSleepTimer(long delayMs, boolean atEndOfVideo, boolean atEndOfQueue);
+        void cancelSleepTimer();
+        boolean isSleepAtEnd();
+        boolean isSleepAtQueueEnd();
+        int getVideoRotationDeg();
+        String buildDiagnosticsText();
+        String formatTime(long ms);
+    }
+
+    private PlayerDialogsHelper() {}
+
+    static void showEqualizerSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        PrefsManager prefs = host.getPrefs();
+        MediaPlayer mp = host.getMediaPlayer();
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        View root = act.getLayoutInflater().inflate(R.layout.sheet_equalizer, null);
+        bs.setContentView(root);
+        UiHelper.setupBottomSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.eqScroll), 0.56f);
+
+        int accent = prefs.getAccentColor();
+        int accentSoft = prefs.getAccentSoftColor();
+        int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
+        float[] curAmps = prefs.getEqBandAmps(bandCount);
+        final float[] curPreAmp = {prefs.getEqPreAmp()};
+        final int[] curPreset = {prefs.getEqPresetIndex()};
+        if (curPreset[0] > 0 && curPreset[0] <= MediaPlayer.Equalizer.getPresetCount()) {
+            MediaPlayer.Equalizer peq = MediaPlayer.Equalizer.createFromPreset(curPreset[0] - 1);
+            curPreAmp[0] = peq.getPreAmp();
+            for (int i = 0; i < bandCount; i++) curAmps[i] = peq.getAmp(i);
+        }
+
+        Switch swEnabled = root.findViewById(R.id.swEqEnabled);
+        swEnabled.setChecked(curPreset[0] != 0);
+        swEnabled.setThumbTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accent : 0xFF9CA3AF));
+        swEnabled.setTrackTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accentSoft : 0xFF232836));
+
+        LinearLayout container = root.findViewById(R.id.eqBandsContainer);
+        ArrayList<SeekBar> bandBars = new ArrayList<>();
+        ArrayList<TextView> bandVals = new ArrayList<>();
+        final SeekBar[] preAmpBar = new SeekBar[1];
+        final TextView[] preAmpVal = new TextView[1];
+
+        Runnable pushEqToPlayer = () -> {
+            if (!swEnabled.isChecked()) {
+                prefs.setEqPresetIndex(0);
+                host.applyEqualizer(null, 0);
+                return;
+            }
+            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
+            eq.setPreAmp(curPreAmp[0]);
+            for (int i = 0; i < bandCount; i++) {
+                eq.setAmp(i, curAmps[i]);
+            }
+            prefs.setEqPreAmp(curPreAmp[0]);
+            prefs.setEqBandAmps(curAmps);
+            prefs.setEqPresetIndex(curPreset[0] == 0 ? -1 : curPreset[0]);
+            host.applyEqualizer(eq, curPreset[0] == 0 ? -1 : curPreset[0]);
+        };
+
+        Runnable syncSliders = () -> {
+            if (preAmpBar[0] != null) {
+                preAmpBar[0].setProgress(Math.max(0, Math.min(40, Math.round(curPreAmp[0] + 20f))));
+                preAmpVal[0].setText(String.format(Locale.US, "%+.0fdB", curPreAmp[0]));
+            }
+            for (int i = 0; i < bandBars.size() && i < curAmps.length; i++) {
+                bandBars.get(i).setProgress(Math.max(0, Math.min(40, Math.round(curAmps[i] + 20f))));
+                bandVals.get(i).setText(String.format(Locale.US, "%+.0fdB", curAmps[i]));
+            }
+        };
+
+        // Preamp Row
+        addEqSliderRow(act, container, "Preamp", curPreAmp[0], accent, (sb, tv) -> {
+            preAmpBar[0] = sb;
+            preAmpVal[0] = tv;
+        }, val -> {
+            curPreAmp[0] = val;
+            curPreset[0] = -1;
+            swEnabled.setChecked(true);
+            pushEqToPlayer.run();
+        });
+
+        for (int i = 0; i < bandCount; i++) {
+            final int bandIdx = i;
+            float hz = MediaPlayer.Equalizer.getBandFrequency(i);
+            String label = hz >= 1000f
+                    ? String.format(Locale.US, "%.1fk", hz / 1000f).replace(".0k", "k")
+                    : String.format(Locale.US, "%.0fHz", hz);
+            addEqSliderRow(act, container, label, curAmps[i], accent, (sb, tv) -> {
+                bandBars.add(sb);
+                bandVals.add(tv);
+            }, val -> {
+                curAmps[bandIdx] = val;
+                curPreset[0] = -1;
+                swEnabled.setChecked(true);
+                pushEqToPlayer.run();
+            });
+        }
+
+        swEnabled.setOnCheckedChangeListener((b, chk) -> {
+            swEnabled.setThumbTintList(ColorStateList.valueOf(chk ? accent : 0xFF9CA3AF));
+            swEnabled.setTrackTintList(ColorStateList.valueOf(chk ? accentSoft : 0xFF232836));
+            if (chk && curPreset[0] == 0) curPreset[0] = -1;
+            pushEqToPlayer.run();
+            host.showHud(chk ? "Equalizer: ON" : "Equalizer: OFF");
+        });
+
+        root.findViewById(R.id.btnEqBassBoost).setOnClickListener(v -> {
+            curPreset[0] = -1;
+            swEnabled.setChecked(true);
+            float[] boost = {8f, 6.5f, 4.5f, 2f, 0f, 0f, 0f, 1f, 2f, 2f};
+            for (int i = 0; i < Math.min(bandCount, boost.length); i++) curAmps[i] = boost[i];
+            syncSliders.run();
+            pushEqToPlayer.run();
+            host.showHud("EQ: Bass Boost");
+        });
+
+        root.findViewById(R.id.btnEqTrebleBoost).setOnClickListener(v -> {
+            curPreset[0] = -1;
+            swEnabled.setChecked(true);
+            float[] boost = {-2f, -1f, 0f, 2f, 4.5f, 6f, 6.5f, 5f, 4f, 3f};
+            for (int i = 0; i < Math.min(bandCount, boost.length); i++) curAmps[i] = boost[i];
+            syncSliders.run();
+            pushEqToPlayer.run();
+            host.showHud("EQ: Vocal / Treble Clarity");
+        });
+
+        root.findViewById(R.id.btnEqReset).setOnClickListener(v -> {
+            curPreset[0] = 0;
+            curPreAmp[0] = 12f;
+            for (int i = 0; i < bandCount; i++) curAmps[i] = 0f;
+            swEnabled.setChecked(false);
+            syncSliders.run();
+            prefs.setEqPreAmp(12f);
+            prefs.setEqBandAmps(curAmps);
+            prefs.setEqPresetIndex(0);
+            host.applyEqualizer(null, 0);
+            host.showHud("EQ: Flat");
+        });
+
+        root.findViewById(R.id.btnEqSavePreset).setOnClickListener(v -> {
+            EditText et = UiHelper.styledInput(act, "Preset name", null);
+            UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                    .setTitle("Save Custom EQ Preset")
+                    .setView(UiHelper.wrapDialogInput(act, et))
+                    .setPositiveButton("Save", (d, w) -> {
+                        String n = et.getText().toString().trim();
+                        if (!n.isEmpty()) {
+                            prefs.saveEqCustomPreset(n, curPreAmp[0], curAmps);
+                            Toast.makeText(act, "Saved preset: " + n, Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null));
+        });
+
+        root.findViewById(R.id.btnEqPresets).setOnClickListener(v -> {
+            int c = MediaPlayer.Equalizer.getPresetCount();
+            ArrayList<String> customNames = prefs.getEqCustomPresetNames();
+            ArrayList<String> labels = new ArrayList<>();
+            labels.add("Off (Flat)");
+            for (int i = 0; i < c; i++) labels.add(MediaPlayer.Equalizer.getPresetName(i));
+            for (String cn : customNames) labels.add("★ " + cn);
+
+            UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                    .setTitle("Select EQ Preset")
+                    .setItems(labels.toArray(new String[0]), (d, w) -> {
+                        if (w == 0) {
+                            curPreset[0] = 0;
+                            for (int i = 0; i < bandCount; i++) curAmps[i] = 0f;
+                            swEnabled.setChecked(false);
+                            syncSliders.run();
+                            prefs.setEqPresetIndex(0);
+                            host.applyEqualizer(null, 0);
+                            host.showHud("EQ: Flat");
+                        } else if (w <= c) {
+                            curPreset[0] = w;
+                            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.createFromPreset(w - 1);
+                            curPreAmp[0] = eq.getPreAmp();
+                            for (int i = 0; i < bandCount; i++) curAmps[i] = eq.getAmp(i);
+                            swEnabled.setChecked(true);
+                            syncSliders.run();
+                            prefs.setEqPresetIndex(w);
+                            prefs.setEqPreAmp(curPreAmp[0]);
+                            prefs.setEqBandAmps(curAmps);
+                            host.applyEqualizer(eq, w);
+                            host.showHud("EQ: " + labels.get(w));
+                        } else {
+                            String customName = customNames.get(w - 1 - c);
+                            float[] preOut = {12f};
+                            float[] loaded = prefs.loadEqCustomPresetBands(customName, bandCount, preOut);
+                            curPreAmp[0] = preOut[0];
+                            System.arraycopy(loaded, 0, curAmps, 0, Math.min(curAmps.length, loaded.length));
+                            curPreset[0] = -1;
+                            swEnabled.setChecked(true);
+                            syncSliders.run();
+                            pushEqToPlayer.run();
+                            host.showHud("EQ: " + customName);
+                        }
+                    }));
+        });
+
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    private interface EqRowSink { void accept(SeekBar sb, TextView tv); }
+    private interface FloatSink { void onValue(float v); }
+
+    private static void addEqSliderRow(
+            PlayerActivity act, LinearLayout parent, String label, float initDb, int accent,
+            EqRowSink viewSink, FloatSink valueSink) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+
+        TextView tvLbl = new TextView(act);
+        tvLbl.setText(label);
+        tvLbl.setTextColor(0xFFD1D5DB);
+        tvLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        row.addView(tvLbl, new LinearLayout.LayoutParams(UiHelper.dp(act, 60), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SeekBar sb = new SeekBar(act);
+        sb.setMax(40); // -20dB to +20dB
+        sb.setProgress(Math.max(0, Math.min(40, Math.round(initDb + 20f))));
+        sb.setProgressTintList(ColorStateList.valueOf(accent));
+        sb.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        row.addView(sb, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f));
+
+        TextView tvVal = new TextView(act);
+        tvVal.setText(String.format(Locale.US, "%+.0fdB", initDb));
+        tvVal.setTextColor(accent);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvVal.setTypeface(Typeface.DEFAULT_BOLD);
+        tvVal.setGravity(Gravity.END);
+        row.addView(tvVal, new LinearLayout.LayoutParams(UiHelper.dp(act, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                float db = p - 20f;
+                tvVal.setText(String.format(Locale.US, "%+.0fdB", db));
+                if (fromUser) valueSink.onValue(db);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        viewSink.accept(sb, tvVal);
+        parent.addView(row);
+    }
+
+    static void showVideoAdjustSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        PrefsManager prefs = host.getPrefs();
+        int accent = prefs.getAccentColor();
+
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        LinearLayout root = createSheetRoot(act, "Picture, Rotation & Deinterlace");
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        scroll.setMaxHeightFraction(0.58f);
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        TextView notice = new TextView(act);
+        notice.setText("Rotation works instantaneously in HW mode. Non-default color/deinterlace filters switch to Software processing on apply.");
+        notice.setTextColor(0xFF9CA3AF);
+        notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        notice.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 10));
+        body.addView(notice);
+
+        // Rotation row
+        LinearLayout rotRow = new LinearLayout(act);
+        rotRow.setOrientation(LinearLayout.HORIZONTAL);
+        rotRow.setPadding(0, 0, 0, UiHelper.dp(act, 10));
+        int curRot = host.getVideoRotationDeg();
+        int[] rots = {0, 90, 180, 270};
+        for (int deg : rots) {
+            TextView chip = makeChip(act, deg + "°", curRot == deg, accent);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            lp.setMargins(UiHelper.dp(act, 3), 0, UiHelper.dp(act, 3), 0);
+            chip.setOnClickListener(v -> {
+                host.onVideoRotationChanged(deg);
+                bs.dismiss();
+                host.showHud("Video Rotation: " + deg + "°");
+            });
+            rotRow.addView(chip, lp);
+        }
+        body.addView(rotRow);
+
+        final float[] br = {prefs.getVideoBrightness()};
+        final float[] ct = {prefs.getVideoContrast()};
+        final float[] st = {prefs.getVideoSaturation()};
+        final float[] hu = {prefs.getVideoHue()};
+        final float[] gm = {prefs.getVideoGamma()};
+        final int[] deint = {prefs.getDeinterlaceMode()};
+
+        addFilterSlider(act, body, "Brightness", br[0], 0.5f, 2.0f, 100f, accent, v -> br[0] = v);
+        addFilterSlider(act, body, "Contrast", ct[0], 0.5f, 2.0f, 100f, accent, v -> ct[0] = v);
+        addFilterSlider(act, body, "Saturation", st[0], 0.0f, 3.0f, 100f, accent, v -> st[0] = v);
+        addFilterSlider(act, body, "Gamma", gm[0], 0.2f, 3.0f, 100f, accent, v -> gm[0] = v);
+        addFilterSlider(act, body, "Hue", hu[0], -180f, 180f, 1f, accent, v -> hu[0] = v);
+
+        // Deinterlace selector
+        TextView deintLbl = new TextView(act);
+        deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
+        deintLbl.setTextColor(0xFFD1D5DB);
+        deintLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        deintLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 6));
+        deintLbl.setOnClickListener(v -> {
+            deint[0] = (deint[0] + 1) % 3;
+            deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
+        });
+        body.addView(deintLbl);
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, UiHelper.dp(act, 10), 0, 0);
+
+        TextView btnReset = makeChip(act, "Reset", false, accent);
+        btnReset.setOnClickListener(v -> {
+            prefs.setVideoFilters(1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 0);
+            host.onVideoRotationChanged(0);
+            bs.dismiss();
+            host.onVideoFilterChanged();
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 44), 1f);
+        rlp.setMarginEnd(UiHelper.dp(act, 8));
+        btnRow.addView(btnReset, rlp);
+
+        TextView btnApply = makeChip(act, "Apply Filters", true, accent);
+        btnApply.setOnClickListener(v -> {
+            prefs.setVideoFilters(br[0], ct[0], st[0], hu[0], gm[0], deint[0]);
+            bs.dismiss();
+            host.onVideoFilterChanged();
+        });
+        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 44), 1.5f));
+        body.addView(btnRow);
+
+        scroll.addView(body);
+        root.addView(scroll);
+        bs.setContentView(root);
+        UiHelper.setupBottomSheet(bs);
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    private static void addFilterSlider(
+            PlayerActivity act, LinearLayout parent, String label,
+            float cur, float min, float max, float scale, int accent, FloatSink sink) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 3), UiHelper.dp(act, 4), UiHelper.dp(act, 3));
+
+        TextView tvL = new TextView(act);
+        tvL.setText(label);
+        tvL.setTextColor(0xFFD1D5DB);
+        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        row.addView(tvL, new LinearLayout.LayoutParams(UiHelper.dp(act, 76), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SeekBar sb = new SeekBar(act);
+        int range = Math.max(1, Math.round((max - min) * scale));
+        sb.setMax(range);
+        sb.setProgress(Math.max(0, Math.min(range, Math.round((cur - min) * scale))));
+        sb.setProgressTintList(ColorStateList.valueOf(accent));
+        sb.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        row.addView(sb, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 34), 1f));
+
+        TextView tvV = new TextView(act);
+        tvV.setText(scale == 1f ? String.format(Locale.US, "%.0f°", cur) : String.format(Locale.US, "%.2f", cur));
+        tvV.setTextColor(accent);
+        tvV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvV.setGravity(Gravity.END);
+        row.addView(tvV, new LinearLayout.LayoutParams(UiHelper.dp(act, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean u) {
+                float val = min + (p / scale);
+                tvV.setText(scale == 1f ? String.format(Locale.US, "%.0f°", val) : String.format(Locale.US, "%.2f", val));
+                if (u) sink.onValue(val);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        parent.addView(row);
+    }
+
+    static void showSubtitleAppearanceSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        PrefsManager prefs = host.getPrefs();
+        int accent = prefs.getAccentColor();
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        LinearLayout root = createSheetRoot(act, "Subtitle Appearance");
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        scroll.setMaxHeightFraction(0.60f);
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        final boolean[] dirty = {false};
+
+        // Size
+        addChoiceRow(act, body, "Font Size", new String[]{"Small (14)", "Medium (20)", "Large (26)", "Extra Large (32)"},
+                new int[]{14, 20, 26, 32}, prefs.getSubSize(), accent, val -> {
+                    prefs.raw().edit().putInt("sub_size", val).apply();
+                    dirty[0] = true;
+                });
+
+        // Color
+        addChoiceRow(act, body, "Text Color", new String[]{"White", "Yellow", "Cyan", "Green"},
+                new int[]{0xFFFFFF, 0xFFE600, 0x38BDF8, 0x4ADE80}, prefs.getSubColor(), accent, val -> {
+                    prefs.setSubColor(val);
+                    dirty[0] = true;
+                });
+
+        // Background opacity
+        addChoiceRow(act, body, "Background Box", new String[]{"None", "Light (80)", "Medium (140)", "Solid (215)"},
+                new int[]{0, 80, 140, 215}, prefs.getSubBgOpacity(), accent, val -> {
+                    prefs.setSubBgOpacity(val);
+                    dirty[0] = true;
+                });
+
+        // Outline thickness
+        addChoiceRow(act, body, "Outline", new String[]{"None", "Thin", "Normal", "Thick"},
+                new int[]{0, 1, 2, 3}, prefs.getSubOutlineThickness(), accent, val -> {
+                    prefs.setSubOutlineThickness(val);
+                    dirty[0] = true;
+                });
+
+        // Bottom margin
+        addChoiceRow(act, body, "Bottom Margin", new String[]{"Low (16)", "Standard (36)", "High (72)", "Top-Mid (120)"},
+                new int[]{16, 36, 72, 120}, prefs.getSubBottomMargin(), accent, val -> {
+                    prefs.setSubBottomMargin(val);
+                    dirty[0] = true;
+                });
+
+        CheckBox cbBold = makeCheck(act, "Bold Text", prefs.isSubBold(), accent, chk -> {
+            prefs.setSubBold(chk);
+            dirty[0] = true;
+        });
+        body.addView(cbBold);
+
+        CheckBox cbShadow = makeCheck(act, "Drop Shadow", prefs.isSubShadowEnabled(), accent, chk -> {
+            prefs.setSubShadowEnabled(chk);
+            dirty[0] = true;
+        });
+        body.addView(cbShadow);
+
+        TextView btnApply = makeChip(act, "Apply Subtitle Style", true, accent);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 44));
+        alp.topMargin = UiHelper.dp(act, 10);
+        btnApply.setOnClickListener(v -> {
+            bs.dismiss();
+            if (dirty[0]) host.onSubtitleStyleChanged();
+        });
+        body.addView(btnApply, alp);
+
+        scroll.addView(body);
+        root.addView(scroll);
+        bs.setContentView(root);
+        UiHelper.setupBottomSheet(bs);
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    static void showBookmarksAndChaptersSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        VideoItem item = host.getCurrentItem();
+        PrefsManager prefs = host.getPrefs();
+        MediaPlayer mp = host.getMediaPlayer();
+        int accent = prefs.getAccentColor();
+
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        LinearLayout root = createSheetRoot(act, "Bookmarks & Chapters");
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        scroll.setMaxHeightFraction(0.58f);
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        if (item != null && !item.isVaultItem && item.path != null) {
+            TextView btnAddBm = makeChip(act, "+ Add Bookmark at " + host.formatTime(host.getCurrentPositionMs()), true, accent);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 44));
+            blp.bottomMargin = UiHelper.dp(act, 12);
+            btnAddBm.setOnClickListener(v -> {
+                long posNow = host.getCurrentPositionMs();
+                EditText et = UiHelper.styledInput(act, "Bookmark label", "Scene " + host.formatTime(posNow));
+                UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                        .setTitle("Add Bookmark")
+                        .setView(UiHelper.wrapDialogInput(act, et))
+                        .setPositiveButton("Save", (d, w) -> {
+                            prefs.addBookmark(item.path, posNow, et.getText().toString().trim());
+                            bs.dismiss();
+                            showBookmarksAndChaptersSheet(act, host);
+                        })
+                        .setNegativeButton("Cancel", null));
+            });
+            body.addView(btnAddBm, blp);
+
+            ArrayList<BookmarkItem> bookmarks = prefs.getBookmarks(item.path);
+            if (!bookmarks.isEmpty()) {
+                TextView bh = new TextView(act);
+                bh.setText("SAVED BOOKMARKS");
+                bh.setTextColor(0xFF6B7280);
+                bh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                bh.setTypeface(Typeface.DEFAULT_BOLD);
+                body.addView(bh);
+
+                for (int i = 0; i < bookmarks.size(); i++) {
+                    final int idx = i;
+                    BookmarkItem bm = bookmarks.get(i);
+                    LinearLayout row = new LinearLayout(act);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(UiHelper.dp(act, 48));
+                    row.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
+
+                    TextView tv = new TextView(act);
+                    tv.setText(host.formatTime(bm.positionMs) + "  •  " + bm.label);
+                    tv.setTextColor(0xFFF3F4F6);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                    tv.setOnClickListener(v -> {
+                        bs.dismiss();
+                        host.seekImmediate(bm.positionMs);
+                    });
+                    row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                    TextView btnDel = new TextView(act);
+                    btnDel.setText("✕");
+                    btnDel.setTextColor(0xFFF87171);
+                    btnDel.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
+                    btnDel.setOnClickListener(v -> {
+                        prefs.removeBookmark(item.path, idx);
+                        bs.dismiss();
+                        showBookmarksAndChaptersSheet(act, host);
+                    });
+                    row.addView(btnDel);
+                    body.addView(row);
+                }
+            }
+        }
+
+        // Embedded Chapters
+        MediaPlayer.Chapter[] chapters = null;
+        if (mp != null) {
+            try { chapters = mp.getChapters(-1); } catch (Exception ignored) {}
+        }
+        if (chapters != null && chapters.length > 0) {
+            TextView ch = new TextView(act);
+            ch.setText("EMBEDDED CHAPTERS");
+            ch.setTextColor(0xFF6B7280);
+            ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            ch.setTypeface(Typeface.DEFAULT_BOLD);
+            ch.setPadding(0, UiHelper.dp(act, 10), 0, UiHelper.dp(act, 4));
+            body.addView(ch);
+
+            for (int i = 0; i < chapters.length; i++) {
+                final int chIdx = i;
+                MediaPlayer.Chapter chap = chapters[i];
+                String cname = chap.name != null && !chap.name.trim().isEmpty() ? chap.name.trim() : ("Chapter " + (i + 1));
+                TextView tv = new TextView(act);
+                tv.setText(host.formatTime(chap.timeOffset) + "  •  " + cname);
+                tv.setTextColor(0xFFE5E7EB);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                tv.setMinimumHeight(UiHelper.dp(act, 44));
+                tv.setGravity(Gravity.CENTER_VERTICAL);
+                tv.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
+                tv.setOnClickListener(v -> {
+                    bs.dismiss();
+                    try {
+                        if (mp != null) mp.setChapter(chIdx);
+                        host.showHud(cname);
+                    } catch (Exception ignored) {}
+                });
+                body.addView(tv);
+            }
+        } else if (body.getChildCount() <= 1) {
+            TextView empty = new TextView(act);
+            empty.setText("No embedded chapters or saved bookmarks yet.");
+            empty.setTextColor(0xFF9CA3AF);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            empty.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 10));
+            body.addView(empty);
+        }
+
+        scroll.addView(body);
+        root.addView(scroll);
+        bs.setContentView(root);
+        UiHelper.setupBottomSheet(bs);
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    static void showSleepTimerSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        PrefsManager prefs = host.getPrefs();
+        int accent = prefs.getAccentColor();
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        LinearLayout root = createSheetRoot(act, "Sleep Timer");
+
+        String[] actNames = {"Pause Playback & Keep Player Open", "Pause & Close Player"};
+        TextView actionRow = new TextView(act);
+        actionRow.setText("When timer expires: " + actNames[prefs.getSleepTimerAction()]);
+        actionRow.setTextColor(accent);
+        actionRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        actionRow.setTypeface(Typeface.DEFAULT_BOLD);
+        actionRow.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 12));
+        actionRow.setOnClickListener(v -> {
+            int next = (prefs.getSleepTimerAction() + 1) % 2;
+            prefs.setSleepTimerAction(next);
+            actionRow.setText("When timer expires: " + actNames[next]);
+        });
+        root.addView(actionRow);
+
+        String[] opts = {"Off", "15 Minutes", "30 Minutes", "60 Minutes", "End of Current Video", "End of Queue", "Custom Minutes..."};
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            TextView row = new TextView(act);
+            row.setText(opts[i]);
+            row.setTextColor(0xFFF3F4F6);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            row.setMinimumHeight(UiHelper.dp(act, 46));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(UiHelper.dp(act, 8), UiHelper.dp(act, 8), UiHelper.dp(act, 8), UiHelper.dp(act, 8));
+            row.setOnClickListener(v -> {
+                bs.dismiss();
+                if (idx == 0) {
+                    host.cancelSleepTimer();
+                    host.showHud("Sleep Timer Off");
+                } else if (idx >= 1 && idx <= 3) {
+                    int m = new int[]{0, 15, 30, 60}[idx];
+                    host.scheduleSleepTimer(m * 60_000L, false, false);
+                    host.showHud("Sleep in " + m + " min");
+                } else if (idx == 4) {
+                    host.scheduleSleepTimer(0L, true, false);
+                    host.showHud("Sleep after this video");
+                } else if (idx == 5) {
+                    host.scheduleSleepTimer(0L, false, true);
+                    host.showHud("Sleep at end of queue");
+                } else {
+                    EditText et = UiHelper.styledInput(act, "Minutes (e.g. 45)", "45");
+                    et.setInputType(InputType.TYPE_CLASS_NUMBER);
+                    UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                            .setTitle("Custom Sleep Timer")
+                            .setView(UiHelper.wrapDialogInput(act, et))
+                            .setPositiveButton("Start", (d, w) -> {
+                                try {
+                                    int mins = Integer.parseInt(et.getText().toString().trim());
+                                    if (mins > 0) {
+                                        host.scheduleSleepTimer(mins * 60_000L, false, false);
+                                        host.showHud("Sleep in " + mins + " min");
+                                    }
+                                } catch (Exception ignored) {}
+                            })
+                            .setNegativeButton("Cancel", null));
+                }
+            });
+            root.addView(row);
+        }
+
+        bs.setContentView(root);
+        UiHelper.setupBottomSheet(bs);
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    static void showDiagnosticsDialog(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        AlertDialog dlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                .setTitle("Media & Playback Diagnostics")
+                .setMessage(host.buildDiagnosticsText())
+                .setPositiveButton("OK", null));
+        dlg.setOnDismissListener(d -> host.endModal(token));
+    }
+
+    private static LinearLayout createSheetRoot(PlayerActivity act, String title) {
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.bg_sheet_dark);
+        root.setPadding(UiHelper.dp(act, 18), UiHelper.dp(act, 12), UiHelper.dp(act, 18), UiHelper.dp(act, 18));
+
+        View handle = new View(act);
+        handle.setBackgroundColor(0xFF30384B);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(act, 38), UiHelper.dp(act, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(handle, hlp);
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(0xFFF3F4F6);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setPadding(0, UiHelper.dp(act, 12), 0, UiHelper.dp(act, 8));
+        root.addView(tvTitle);
+        return root;
+    }
+
+    private static TextView makeChip(PlayerActivity act, String text, boolean active, int accent) {
+        TextView tv = new TextView(act);
+        tv.setText(text);
+        tv.setTextColor(active ? Color.WHITE : 0xFFE5E7EB);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        if (active) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(accent);
+            gd.setCornerRadius(UiHelper.dp(act, 16));
+            tv.setBackground(gd);
+        } else {
+            tv.setBackgroundResource(R.drawable.bg_chip_pill);
+        }
+        return tv;
+    }
+
+    private static CheckBox makeCheck(PlayerActivity act, String label, boolean checked, int accent, java.util.function.Consumer<Boolean> onToggle) {
+        CheckBox cb = new CheckBox(act);
+        cb.setText(label);
+        cb.setTextColor(0xFFF3F4F6);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        cb.setChecked(checked);
+        cb.setButtonTintList(ColorStateList.valueOf(accent));
+        cb.setMinimumHeight(UiHelper.dp(act, 44));
+        cb.setOnCheckedChangeListener((b, chk) -> onToggle.accept(chk));
+        return cb;
+    }
+
+    private static void addChoiceRow(
+            PlayerActivity act, LinearLayout parent, String title, String[] labels,
+            int[] vals, int curVal, int accent, java.util.function.IntConsumer onPick) {
+        TextView tv = new TextView(act);
+        tv.setText(title);
+        tv.setTextColor(0xFF9CA3AF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        parent.addView(tv);
+
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView[] chips = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = vals[i] == curVal;
+            TextView c = makeChip(act, labels[i], sel, accent);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            chips[i] = c;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            lp.setMargins(UiHelper.dp(act, 2), 0, UiHelper.dp(act, 2), 0);
+            c.setOnClickListener(v -> {
+                for (int j = 0; j < chips.length; j++) {
+                    boolean active = j == idx;
+                    chips[j].setTextColor(active ? Color.WHITE : 0xFFE5E7EB);
+                    if (active) {
+                        GradientDrawable gd = new GradientDrawable();
+                        gd.setColor(accent);
+                        gd.setCornerRadius(UiHelper.dp(act, 16));
+                        chips[j].setBackground(gd);
+                    } else {
+                        chips[j].setBackgroundResource(R.drawable.bg_chip_pill);
+                    }
+                }
+                onPick.accept(vals[idx]);
+            });
+            row.addView(c, lp);
+        }
+        parent.addView(row);
+    }
+}

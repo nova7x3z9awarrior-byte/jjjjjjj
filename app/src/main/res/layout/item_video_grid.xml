@@ -4,15 +4,25 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="5dp"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/bg_card_dark"
+    android:foreground="?attr/selectableItemBackground"
     android:orientation="vertical"
-    android:padding="4dp">
+    android:padding="6dp">
 
     <RelativeLayout
         android:id="@+id/thumbContainer"
         android:layout_width="match_parent"
         android:layout_height="108dp"
-        android:background="#181C26">
+        android:background="#10141D">
+
+        <ImageView
+            android:id="@+id/ivAudioPlaceIcon"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_centerInParent="true"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_music_stage"
+            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/ivThumb"
@@ -87,7 +97,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:textColor="#E5E7EB"
+                android:textColor="@color/nexa_text_primary"
                 android:textSize="13sp" />
 
             <LinearLayout
@@ -101,7 +111,7 @@
                     android:id="@+id/tvVideoMeta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="#8B93A1"
+                    android:textColor="@color/nexa_text_secondary"
                     android:textSize="11sp" />
 
                 <TextView
@@ -128,6 +138,15 @@
                     android:textColor="#FFFFFF"
                     android:textSize="8sp"
                     android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/ivCompletedBadge"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_check_circle"
                     android:visibility="gone" />
 
                 <ImageView
