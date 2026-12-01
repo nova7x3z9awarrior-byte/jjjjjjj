@@ -349,7 +349,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_above="@id/centerPlaybackPanel"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="4dp"
             android:orientation="vertical"
             android:paddingHorizontal="12dp"
             android:paddingBottom="@dimen/player_bottom_controls_padding_bottom">

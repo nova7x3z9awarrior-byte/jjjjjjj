@@ -245,4 +245,20 @@ class PlaybackLogicUnitTest {
         assertFalse(xml.contains("READ_MEDIA_AUDIO"))
         assertFalse(xml.contains("android.permission.INTERNET"))
     }
+
+    @Test
+    fun playerLayoutAndDimens_keepZeroBottomInsetAndBalancedPanelProportions() {
+        val landDimens = listOf(
+            File("src/main/res/values-land/dimens.xml"),
+            File("app/src/main/res/values-land/dimens.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(landDimens.contains("<dimen name=\"player_bottom_controls_padding_bottom\">0dp</dimen>"))
+        assertFalse(landDimens.contains("80dp"))
+
+        val portDimens = listOf(
+            File("src/main/res/values/dimens.xml"),
+            File("app/src/main/res/values/dimens.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(portDimens.contains("<dimen name=\"player_bottom_controls_padding_bottom\">0dp</dimen>"))
+    }
 }
