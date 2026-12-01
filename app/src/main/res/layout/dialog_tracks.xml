@@ -3,20 +3,47 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_dialog_rounded"
+    android:background="@drawable/bg_sheet_dark"
     android:orientation="vertical"
-    android:paddingVertical="16dp">
+    android:paddingTop="12dp"
+    android:paddingBottom="18dp">
 
-    <TextView
-        android:id="@+id/tvDialogTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="20dp"
-        android:paddingBottom="6dp"
-        android:text="Subtitle"
-        android:textColor="#F3F4F6"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+    <View
+        android:layout_width="38dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:background="@color/nexa_border" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp">
+
+        <TextView
+            android:id="@+id/tvDialogTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Subtitle"
+            android:textColor="@color/nexa_text_primary"
+            android:textSize="17.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvTrackBadgeCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_chip_pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:textColor="@color/nexa_blue_light"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/rowOpenExternal"
@@ -50,7 +77,8 @@
         android:id="@+id/trackScrollView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="12dp">
+        android:paddingHorizontal="14dp"
+        android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/trackListContainer"
@@ -60,9 +88,57 @@
     </com.nexaplay.video.MaxHeightScrollView>
 
     <LinearLayout
+        android:id="@+id/rowTrackSync"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_card_dark"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp">
+
+        <TextView
+            android:id="@+id/tvTrackSyncLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Sync Offset: 0 ms"
+            android:textColor="@color/nexa_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTrackSyncMinus"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_chip_pill"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="-100ms"
+            android:textColor="@color/nexa_text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTrackSyncPlus"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_chip_pill"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="+100ms"
+            android:textColor="@color/nexa_blue_light"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/rowTrackSettings"
         android:layout_width="match_parent"
         android:layout_height="48dp"
+        android:layout_marginTop="4dp"
         android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -73,7 +149,7 @@
             android:layout_height="20dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_settings"
-            app:tint="#9CA3AF" />
+            app:tint="@color/nexa_icon_primary" />
 
         <TextView
             android:id="@+id/tvTrackSettings"
@@ -82,7 +158,7 @@
             android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:text="Sync &amp; Advanced Settings"
-            android:textColor="#E5E7EB"
+            android:textColor="@color/nexa_text_primary"
             android:textSize="14sp" />
 
         <ImageView

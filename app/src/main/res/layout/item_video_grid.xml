@@ -13,7 +13,7 @@
         android:id="@+id/thumbContainer"
         android:layout_width="match_parent"
         android:layout_height="108dp"
-        android:background="#10141D">
+        android:background="@color/nexa_surface">
 
         <ImageView
             android:id="@+id/ivAudioPlaceIcon"

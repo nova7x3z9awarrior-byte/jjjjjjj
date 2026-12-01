@@ -137,21 +137,17 @@ class PlaybackLogicUnitTest {
     fun libraryScanner_sortsFiltersAndDeduplicatesCorrectly() {
         val v1 = VideoItem().apply { title = "Alpha.mp4"; path = "/v/alpha.mp4"; duration = 45_000L; size = 40_000_000L; dateAdded = 100L; dateModified = 200L; width = 1280; height = 720 }
         val v2 = VideoItem().apply { title = "Zeta_4K.mkv"; path = "/v/zeta.mkv"; duration = 1_800_000L; size = 900_000_000L; dateAdded = 300L; dateModified = 150L; width = 3840; height = 2160 }
-        val a1 = VideoItem().apply { title = "Track.flac"; path = "/a/track.flac"; duration = 220_000L; size = 35_000_000L; dateAdded = 250L; dateModified = 250L; isAudioOnly = true }
+        val v3 = VideoItem().apply { title = "MidClip.webm"; path = "/v/mid.webm"; duration = 220_000L; size = 120_000_000L; dateAdded = 250L; dateModified = 250L; width = 1920; height = 1080 }
 
-        val list = arrayListOf(v2, a1, v1)
+        val list = arrayListOf(v2, v3, v1)
         MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_NAME, true, null)
-        assertEquals(listOf("Alpha.mp4", "Track.flac", "Zeta_4K.mkv"), list.map { it.title })
+        assertEquals(listOf("Alpha.mp4", "MidClip.webm", "Zeta_4K.mkv"), list.map { it.title })
 
         MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_DURATION, false, null)
-        assertEquals(listOf("Zeta_4K.mkv", "Track.flac", "Alpha.mp4"), list.map { it.title })
+        assertEquals(listOf("Zeta_4K.mkv", "MidClip.webm", "Alpha.mp4"), list.map { it.title })
 
         MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_DATE_MOD, false, null)
-        assertEquals(listOf("Track.flac", "Alpha.mp4", "Zeta_4K.mkv"), list.map { it.title })
-
-        val specAudio = MediaLibraryScanner.FilterSpec().apply { mediaType = MediaLibraryScanner.FILTER_TYPE_AUDIO }
-        val audioFiltered = MediaLibraryScanner.filterVideos(list, "", specAudio)
-        assertEquals(listOf("Track.flac"), audioFiltered.map { it.title })
+        assertEquals(listOf("MidClip.webm", "Alpha.mp4", "Zeta_4K.mkv"), list.map { it.title })
 
         val spec4k = MediaLibraryScanner.FilterSpec().apply {
             resolutionBucket = MediaLibraryScanner.FILTER_RES_4K
@@ -161,6 +157,25 @@ class PlaybackLogicUnitTest {
         assertEquals(listOf("Zeta_4K.mkv"), fourKFiltered.map { it.title })
 
         assertEquals("ns:clip.mp4:1024", MediaLibraryScanner.dedupKey("content://tree/doc/clip.mp4", "Clip.mp4", 1024L))
+    }
+
+    @Test
+    fun prefsHelpers_computeResumeBackstepAndSortScopeKeyAnd4KCheck() {
+        assertEquals(0L, PrefsManager.computeResumeBackstepMs(2_500L, 120_000L))
+        assertEquals(4_200L, PrefsManager.computeResumeBackstepMs(4_200L, 120_000L))
+        assertEquals(25_000L, PrefsManager.computeResumeBackstepMs(30_000L, 120_000L))
+        assertEquals(0L, PrefsManager.computeResumeBackstepMs(119_000L, 120_000L))
+
+        assertEquals("__HOME__", PrefsManager.sortScopeKey(null, 0))
+        assertEquals("F:Movies", PrefsManager.sortScopeKey(FolderItem("Movies"), 0))
+        assertEquals("C:3", PrefsManager.sortScopeKey(null, 3))
+
+        val landscape4k = VideoItem().apply { width = 3840; height = 2160 }
+        val portrait4k = VideoItem().apply { width = 2160; height = 3840 }
+        val hd1080 = VideoItem().apply { width = 1920; height = 1080 }
+        assertTrue(landscape4k.is4K())
+        assertTrue(portrait4k.is4K())
+        assertFalse(hd1080.is4K())
     }
 
     @Test
@@ -226,7 +241,8 @@ class PlaybackLogicUnitTest {
         val xml = manifestFile.readText()
         assertTrue(xml.contains(".MainActivity"))
         assertTrue(xml.contains("android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden\""))
-        assertTrue(xml.contains("READ_MEDIA_AUDIO"))
+        assertTrue(xml.contains("READ_MEDIA_VIDEO"))
+        assertFalse(xml.contains("READ_MEDIA_AUDIO"))
         assertFalse(xml.contains("android.permission.INTERNET"))
     }
 }

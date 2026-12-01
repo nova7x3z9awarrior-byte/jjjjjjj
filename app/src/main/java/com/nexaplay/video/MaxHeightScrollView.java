@@ -2,21 +2,24 @@ package com.nexaplay.video;
 
 import android.content.Context;
 import android.util.AttributeSet;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 
-public class MaxHeightScrollView extends ScrollView {
+public class MaxHeightScrollView extends NestedScrollView {
     private float maxHeightFraction = 0f;
 
     public MaxHeightScrollView(Context context) {
         super(context);
+        setNestedScrollingEnabled(true);
     }
 
     public MaxHeightScrollView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        setNestedScrollingEnabled(true);
     }
 
     public MaxHeightScrollView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
+        setNestedScrollingEnabled(true);
     }
 
     public void setMaxHeightFraction(float fraction) {

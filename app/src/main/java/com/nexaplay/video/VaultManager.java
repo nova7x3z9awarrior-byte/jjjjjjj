@@ -232,7 +232,7 @@ public class VaultManager {
     private File decryptToTemp(VideoItem item) {
         File src = new File(getVaultDir(), item.vaultFileName);
         if (!src.isFile()) return null;
-        String ext = item.title != null && item.title.contains(".") ? item.title.substring(item.title.lastIndexOf('.')) : (item.isAudioOnly ? ".mp3" : ".mp4");
+        String ext = item.title != null && item.title.contains(".") ? item.title.substring(item.title.lastIndexOf('.')) : ".mp4";
         File temp = new File(context.getCacheDir(), "vault_play_" + UUID.randomUUID() + ext);
         try (FileInputStream fis = new FileInputStream(src); FileOutputStream fos = new FileOutputStream(temp)) {
             byte[] hdr = new byte[4];
@@ -273,11 +273,10 @@ public class VaultManager {
             File target = new File(item.path);
             return makeUniqueDestination(target);
         }
-        File dir = Environment.getExternalStoragePublicDirectory(
-                item.isAudioOnly ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES);
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES);
         File restoredDir = new File(dir, "SuiiPlayer");
         if (!restoredDir.exists()) restoredDir.mkdirs();
-        String safeTitle = item.title != null && !item.title.isEmpty() ? item.title : ("restored_" + System.currentTimeMillis() + (item.isAudioOnly ? ".mp3" : ".mp4"));
+        String safeTitle = item.title != null && !item.title.isEmpty() ? item.title : ("restored_" + System.currentTimeMillis() + ".mp4");
         return makeUniqueDestination(new File(restoredDir, safeTitle));
     }
 

@@ -1,8 +1,9 @@
 <resources>
-    <style name="AppTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="AppTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/nexa_blue</item>
         <item name="colorPrimaryDark">@color/nexa_bg</item>
         <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
         <item name="colorSurface">@color/nexa_surface_elevated</item>
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">@color/nexa_bg</item>
@@ -19,6 +20,7 @@
     <style name="PlayerTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/nexa_blue</item>
         <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
         <item name="colorSurface">@color/nexa_surface_elevated</item>
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">#000000</item>

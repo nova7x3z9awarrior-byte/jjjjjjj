@@ -31,7 +31,6 @@ public final class MediaLibraryScanner {
 
     public static final int FILTER_TYPE_ALL = 0;
     public static final int FILTER_TYPE_VIDEO = 1;
-    public static final int FILTER_TYPE_AUDIO = 2;
 
     public static final int FILTER_DUR_ALL = 0;
     public static final int FILTER_DUR_SHORT = 1;   // < 1 min
@@ -145,54 +144,14 @@ public final class MediaLibraryScanner {
             }
         } catch (Exception ignored) {}
 
-        // 2. Scan MediaStore Audio (Offline Music & Audio Files)
-        if (prefs.isIncludeAudioFiles()) {
-            String[] audioProj = new String[]{
-                    MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME,
-                    MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION,
-                    MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_ADDED,
-                    MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.MIME_TYPE};
-            try (Cursor c = ctx.getContentResolver().query(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    audioProj, null, null, MediaStore.Audio.Media.DATE_ADDED + " DESC")) {
-                if (c != null) {
-                    while (c.moveToNext()) {
-                        String path = c.getString(2);
-                        if (path == null || path.isEmpty()) continue;
-                        long dur = Math.max(0L, c.getLong(3));
-                        if (dur > 0 && dur < 1500L) continue;
-                        File f = new File(path);
-                        File parent = f.getParentFile();
-                        String folderName = parent != null ? parent.getName() : "Audio";
-                        if (shouldSkipFile(f, folderName, excluded, showHidden, nomediaCache)) continue;
-                        if (!seenKeys.add(dedupKey(path, f.getName(), c.getLong(4)))) continue;
-
-                        VideoItem a = new VideoItem();
-                        a.id = c.getString(0);
-                        a.title = c.getString(1) != null ? c.getString(1) : f.getName();
-                        a.path = path;
-                        a.duration = dur;
-                        a.size = Math.max(0L, c.getLong(4));
-                        a.dateAdded = Math.max(0L, c.getLong(5));
-                        a.dateModified = Math.max(0L, c.getLong(6));
-                        a.mimeType = c.getString(7);
-                        a.folderName = folderName;
-                        a.isAudioOnly = true;
-
-                        addToFolderMap(scanned, folderMap, a, parent != null ? parent.getAbsolutePath() : null, false);
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-
-        // 3. Scan Persisted SAF Custom Folders
+        // 2. Scan Persisted SAF Custom Folders (video files only)
         ArrayList<CustomFolderEntry> safEntries = prefs.getSafFolders();
         for (CustomFolderEntry entry : safEntries) {
             try {
                 Uri treeUri = Uri.parse(entry.treeUri);
                 String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
                 scanSafDirectoryRecursive(ctx, treeUri, rootDocId, entry.displayName,
-                        prefs.isIncludeAudioFiles(), excluded, showHidden, seenKeys, scanned, folderMap, 0);
+                        excluded, showHidden, seenKeys, scanned, folderMap, 0);
             } catch (Exception ignored) {}
         }
 
@@ -206,7 +165,6 @@ public final class MediaLibraryScanner {
             Uri treeUri,
             String parentDocId,
             String folderDisplayName,
-            boolean includeAudio,
             Set<String> excluded,
             boolean showHidden,
             HashSet<String> seenKeys,
@@ -235,14 +193,12 @@ public final class MediaLibraryScanner {
 
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     if (!excluded.contains(name)) {
-                        scanSafDirectoryRecursive(ctx, treeUri, docId, name, includeAudio, excluded, showHidden, seenKeys, scanned, folderMap, depth + 1);
+                        scanSafDirectoryRecursive(ctx, treeUri, docId, name, excluded, showHidden, seenKeys, scanned, folderMap, depth + 1);
                     }
                     continue;
                 }
 
-                boolean isVid = isVideoFileNameOrMime(name, mime);
-                boolean isAud = includeAudio && !isVid && isAudioFileNameOrMime(name, mime);
-                if (!isVid && !isAud) continue;
+                if (!isVideoFileNameOrMime(name, mime)) continue;
                 if (excluded.contains(folderDisplayName)) continue;
 
                 Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
@@ -259,7 +215,7 @@ public final class MediaLibraryScanner {
                 item.size = size;
                 item.dateModified = modMs / 1000L;
                 item.dateAdded = item.dateModified;
-                item.isAudioOnly = isAud;
+                item.isAudioOnly = false;
 
                 addToFolderMap(scanned, folderMap, item, treeUri.toString(), true);
             }
@@ -321,14 +277,6 @@ public final class MediaLibraryScanner {
                 || low.endsWith(".ts") || low.endsWith(".m4v") || low.endsWith(".3gp") || low.endsWith(".wmv");
     }
 
-    static boolean isAudioFileNameOrMime(String name, String mime) {
-        if (mime != null && mime.startsWith("audio/")) return true;
-        String low = name.toLowerCase(Locale.US);
-        return low.endsWith(".mp3") || low.endsWith(".m4a") || low.endsWith(".aac")
-                || low.endsWith(".flac") || low.endsWith(".ogg") || low.endsWith(".wav")
-                || low.endsWith(".opus") || low.endsWith(".wma");
-    }
-
     static boolean hasLocalSubtitle(String path) {
         if (path == null || path.startsWith("content://")) return false;
         int dot = path.lastIndexOf('.');
@@ -375,23 +323,21 @@ public final class MediaLibraryScanner {
         String low = query == null ? "" : query.trim().toLowerCase(Locale.US);
         ArrayList<VideoItem> out = new ArrayList<>();
         for (VideoItem v : src) {
+            if (v.isAudioOnly) continue;
             if (!low.isEmpty()) {
                 String t = v.title != null ? v.title.toLowerCase(Locale.US) : "";
                 String fn = v.folderName != null ? v.folderName.toLowerCase(Locale.US) : "";
                 if (!t.contains(low) && !fn.contains(low)) continue;
             }
             if (spec != null) {
-                if (spec.mediaType == FILTER_TYPE_VIDEO && v.isAudioOnly) continue;
-                if (spec.mediaType == FILTER_TYPE_AUDIO && !v.isAudioOnly) continue;
-
                 if (spec.durationBucket == FILTER_DUR_SHORT && v.duration >= 60_000L) continue;
                 if (spec.durationBucket == FILTER_DUR_MEDIUM && (v.duration < 60_000L || v.duration > 1_200_000L)) continue;
                 if (spec.durationBucket == FILTER_DUR_LONG && v.duration <= 1_200_000L) continue;
 
                 int maxDim = Math.max(v.width, v.height);
                 if (spec.resolutionBucket == FILTER_RES_4K && !v.is4K()) continue;
-                if (spec.resolutionBucket == FILTER_RES_1080 && (v.isAudioOnly || maxDim < 1900)) continue;
-                if (spec.resolutionBucket == FILTER_RES_720_DOWN && (v.isAudioOnly || maxDim >= 1900)) continue;
+                if (spec.resolutionBucket == FILTER_RES_1080 && maxDim < 1900) continue;
+                if (spec.resolutionBucket == FILTER_RES_720_DOWN && maxDim >= 1900) continue;
 
                 if (spec.minSizeBytes > 0L && v.size < spec.minSizeBytes) continue;
             }
@@ -465,6 +411,7 @@ public final class MediaLibraryScanner {
                 v.isAudioOnly = o.optBoolean("ao", false);
                 v.hasSrt = o.optBoolean("srt", false);
                 v.safTreeUri = o.optString("saf", null);
+                if (v.isAudioOnly) { needsRefresh = true; continue; }
                 if (!o.optBoolean("rf", false)) needsRefresh = true;
 
                 // Remove stale missing disk entries automatically from cache

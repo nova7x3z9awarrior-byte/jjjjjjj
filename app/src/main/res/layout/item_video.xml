@@ -15,7 +15,7 @@
         android:id="@+id/thumbContainer"
         android:layout_width="134dp"
         android:layout_height="76dp"
-        android:background="#141821">
+        android:background="@color/nexa_surface">
 
         <ImageView
             android:id="@+id/ivAudioPlaceIcon"

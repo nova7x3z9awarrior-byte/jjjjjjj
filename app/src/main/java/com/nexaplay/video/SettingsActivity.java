@@ -128,16 +128,8 @@ public class SettingsActivity extends AppCompatActivity {
         sections.clear();
         currentSectionCard = null;
 
-        addH("CUSTOMIZATION & THEME");
-        addC("Accent Color", new String[]{"Cobalt Blue (Default)", "Royal Violet", "Emerald Green", "Crimson Rose", "Warm Amber"}, prefs.getAccentIndex(), i -> {
-            prefs.setAccentIndex(i);
-            buildRows();
-            Toast.makeText(this, "Accent color updated", Toast.LENGTH_SHORT).show();
-        });
-        addC("App Theme", new String[]{"System", "Light", "Obsidian Dark (Default)"}, prefs.getThemeMode(), i -> {
-            prefs.setThemeMode(i);
-            AppCompatDelegate.setDefaultNightMode(i == 1 ? AppCompatDelegate.MODE_NIGHT_NO : i == 2 ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        });
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        addH("DISPLAY & INTERFACE");
         addS("Show Resume Floating Button", "Quick-resume capsule on library", prefs.isShowResumeFab(), v -> prefs.raw().edit().putBoolean("show_resume_fab", v).apply());
         addS("Detailed Video Badges", "Show NEW, SRT, 4K, Completed & progress", prefs.isShowVideoBadges(), v -> prefs.raw().edit().putBoolean("show_video_badges", v).apply());
         addC("Grid Columns", new String[]{"2 Columns (Default)", "3 Columns"}, prefs.getGridColumns() == 3 ? 1 : 0, i -> prefs.raw().edit().putInt("grid_cols", i == 1 ? 3 : 2).apply());
@@ -215,14 +207,13 @@ public class SettingsActivity extends AppCompatActivity {
         addS("Start Player with Kid Lock", "Lock controls automatically on playback start", prefs.isKidLockDefault(), v -> prefs.raw().edit().putBoolean("kid_lock_def", v).apply());
 
         addH("LIBRARY, SAF FOLDERS & PRIVACY");
-        addS("Include Offline Audio Files", "Discover MP3, FLAC, M4A, AAC, WAV & Opus", prefs.isIncludeAudioFiles(), v -> { prefs.raw().edit().putBoolean("include_audio_files", v).apply(); MainActivity.markLibraryDirty(); });
         addC("Short Clip Threshold", new String[]{"Under 30s", "Under 60s (Default)", "Under 120s"}, idx(new int[]{30, 60, 120}, prefs.getShortClipMaxSec()), i -> prefs.raw().edit().putInt("short_clip_sec", new int[]{30, 60, 120}[i]).apply());
         addC("Long Clip Threshold", new String[]{"Over 10 min", "Over 20 min (Default)", "Over 45 min"}, idx(new int[]{10, 20, 45}, prefs.getLongClipMinMin()), i -> prefs.raw().edit().putInt("long_clip_min", new int[]{10, 20, 45}[i]).apply());
         addA("Add Custom Folder (SAF / SD Card)", "Pick any folder or external storage directory", () -> safFolderLauncher.launch(null));
         ArrayList<CustomFolderEntry> safFolders = prefs.getSafFolders();
         addA("Manage Added SAF Folders (" + safFolders.size() + ")", safFolders.isEmpty() ? "No custom SAF folders added" : "Tap to remove custom SAF folders", () -> showManageSafDialog(safFolders));
         addS("Show Hidden Files", "Include dot-prefixed folders", prefs.isShowHidden(), v -> { prefs.raw().edit().putBoolean("show_hidden", v).apply(); MainActivity.markLibraryDirty(); });
-        addS("Show File Extensions", "Display .mp4 / .mkv / .flac", prefs.isShowExt(), v -> prefs.raw().edit().putBoolean("show_ext", v).apply());
+        addS("Show File Extensions", "Display .mp4 / .mkv / .webm", prefs.isShowExt(), v -> prefs.raw().edit().putBoolean("show_ext", v).apply());
         addA("Unhide All Hidden Folders", "Restore hidden library folders", () -> { prefs.clearExcludedFolders(); MainActivity.markLibraryDirty(); Toast.makeText(this, "Hidden folders restored", Toast.LENGTH_SHORT).show(); });
         addS("Biometric App Lock", "Require device biometric unlock when opening Suii Player", prefs.isAppLockEnabled(), v -> {
             if (v && BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
@@ -300,7 +291,7 @@ public class SettingsActivity extends AppCompatActivity {
         SectionHolder cur = sections.get(sections.size() - 1);
         if (!cur.items.isEmpty()) {
             View div = new View(this);
-            div.setBackgroundColor(0xFF222938);
+            div.setBackgroundColor(0xFF242630);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, UiHelper.dp(this, 1));
             dlp.setMarginStart(UiHelper.dp(this, 16));
             dlp.setMarginEnd(UiHelper.dp(this, 16));
@@ -336,17 +327,17 @@ public class SettingsActivity extends AppCompatActivity {
         clp.setMarginEnd(UiHelper.dp(this, 12));
         c.setLayoutParams(clp);
         TextView t1 = new TextView(this);
-        t1.setText(t); t1.setTextColor(0xFFE8EDF5); t1.setTextSize(14.5f);
+        t1.setText(t); t1.setTextColor(0xFFF1F2F6); t1.setTextSize(14.5f);
         TextView t2 = new TextView(this);
-        t2.setText(s); t2.setTextColor(0xFF8C97AB); t2.setTextSize(12f);
+        t2.setText(s); t2.setTextColor(0xFFA1A3AD); t2.setTextSize(12f);
         c.addView(t1); c.addView(t2);
         Switch sw = new Switch(this);
         sw.setChecked(def);
-        sw.setThumbTintList(ColorStateList.valueOf(def ? accent : 0xFF8C97AB));
-        sw.setTrackTintList(ColorStateList.valueOf(def ? accentSoft : 0xFF232A38));
+        sw.setThumbTintList(ColorStateList.valueOf(def ? accent : 0xFFA1A3AD));
+        sw.setTrackTintList(ColorStateList.valueOf(def ? accentSoft : 0xFF1B2030));
         sw.setOnCheckedChangeListener((b, chk) -> {
-            sw.setThumbTintList(ColorStateList.valueOf(chk ? accent : 0xFF8C97AB));
-            sw.setTrackTintList(ColorStateList.valueOf(chk ? accentSoft : 0xFF232A38));
+            sw.setThumbTintList(ColorStateList.valueOf(chk ? accent : 0xFFA1A3AD));
+            sw.setTrackTintList(ColorStateList.valueOf(chk ? accentSoft : 0xFF1B2030));
             cb.accept(chk);
         });
         r.addView(c); r.addView(sw);
@@ -359,7 +350,7 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout r = cardRow();
         r.setOrientation(LinearLayout.HORIZONTAL);
         TextView t1 = new TextView(this);
-        t1.setText(t); t1.setTextColor(0xFFE8EDF5); t1.setTextSize(14.5f);
+        t1.setText(t); t1.setTextColor(0xFFF1F2F6); t1.setTextSize(14.5f);
         LinearLayout.LayoutParams t1lp = new LinearLayout.LayoutParams(0, -2, 1f);
         t1lp.setMarginEnd(UiHelper.dp(this, 12));
         t1.setLayoutParams(t1lp);
@@ -379,7 +370,7 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout r = cardRow();
         r.setOrientation(LinearLayout.VERTICAL);
         TextView t1 = new TextView(this);
-        t1.setText(t); t1.setTextColor(0xFFE8EDF5); t1.setTextSize(14.5f);
+        t1.setText(t); t1.setTextColor(0xFFF1F2F6); t1.setTextSize(14.5f);
         TextView t2 = new TextView(this);
         t2.setText(s); t2.setTextColor(prefs.getAccentColor()); t2.setTextSize(12f);
         r.addView(t1); r.addView(t2);
@@ -392,9 +383,9 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout r = cardRow();
         r.setOrientation(LinearLayout.VERTICAL);
         TextView t1 = new TextView(this);
-        t1.setText(t); t1.setTextColor(0xFFE8EDF5); t1.setTextSize(14.5f);
+        t1.setText(t); t1.setTextColor(0xFFF1F2F6); t1.setTextSize(14.5f);
         TextView t2 = new TextView(this);
-        t2.setText(s); t2.setTextColor(0xFF8C97AB); t2.setTextSize(12f);
+        t2.setText(s); t2.setTextColor(0xFFA1A3AD); t2.setTextSize(12f);
         r.addView(t1); r.addView(t2);
         r.setTag(t + " " + s);
         appendRowToSection(r);

@@ -11,55 +11,6 @@
         android:layout_height="match_parent"
         android:fitsSystemWindows="false" />
 
-    <!-- Sleek Obsidian Matte Audio-Only Stage -->
-    <LinearLayout
-        android:id="@+id/audioStageOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#0B0E14"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="28dp"
-        android:visibility="gone">
-
-        <FrameLayout
-            android:layout_width="136dp"
-            android:layout_height="136dp"
-            android:background="@drawable/bg_card_dark">
-
-            <ImageView
-                android:id="@+id/ivAudioStageIcon"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_music_stage" />
-        </FrameLayout>
-
-        <TextView
-            android:id="@+id/tvAudioStageTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="2"
-            android:textColor="#F3F4F6"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvAudioStageMeta"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_chip_pill"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp"
-            android:textColor="#9CA3AF"
-            android:textSize="12.5sp" />
-    </LinearLayout>
-
     <View
         android:id="@+id/nightOverlay"
         android:layout_width="match_parent"
@@ -164,7 +115,7 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="5dp"
         android:text="2X Fast Play"
-        android:textColor="#60A5FA"
+        android:textColor="@color/nexa_blue_light"
         android:textSize="12sp"
         android:textStyle="bold"
         android:visibility="gone" />
@@ -178,7 +129,7 @@
         android:background="@drawable/bg_top_hud_pill"
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
-        android:textColor="#60A5FA"
+        android:textColor="@color/nexa_blue_light"
         android:textSize="11.5sp"
         android:textStyle="bold"
         android:visibility="gone" />
@@ -270,12 +221,12 @@
                 android:shadowColor="#CC000000"
                 android:shadowRadius="4"
                 android:singleLine="true"
-                android:textColor="#D1D5DB"
+                android:textColor="@color/nexa_text_primary"
                 android:textSize="12.5sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="48dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
@@ -284,7 +235,7 @@
                     android:id="@+id/btnPlayerBack"
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/bg_player_btn_pill"
                     android:contentDescription="@string/cd_back"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_back" />
@@ -293,8 +244,8 @@
                     android:id="@+id/btnPlaylistQueue"
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
-                    android:layout_marginStart="6dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_player_btn_pill"
                     android:contentDescription="@string/cd_playlist_queue"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_playlist_play" />
@@ -303,8 +254,8 @@
                     android:id="@+id/btnBookmarkQuick"
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
-                    android:layout_marginStart="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_player_btn_pill"
                     android:contentDescription="Bookmarks and chapters"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_bookmark" />
@@ -313,36 +264,49 @@
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
-
-                <ImageView
-                    android:id="@+id/btnScreenshot"
-                    android:layout_width="@dimen/player_top_btn_size"
-                    android:layout_height="@dimen/player_top_btn_size"
-                    android:layout_marginEnd="6dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/cd_screenshot"
-                    android:padding="@dimen/player_top_icon_pad"
-                    android:src="@drawable/ic_screenshot" />
-
-                <ImageView
-                    android:id="@+id/btnMute"
-                    android:layout_width="@dimen/player_top_btn_size"
-                    android:layout_height="@dimen/player_top_btn_size"
-                    android:layout_marginEnd="6dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/cd_mute"
-                    android:padding="@dimen/player_top_icon_pad"
-                    android:src="@drawable/ic_volume" />
-
-                <ImageView
-                    android:id="@+id/btnRotate"
-                    android:layout_width="@dimen/player_top_btn_size"
-                    android:layout_height="@dimen/player_top_btn_size"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/cd_rotate"
-                    android:padding="@dimen/player_top_icon_pad"
-                    android:src="@drawable/ic_rotate" />
             </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/topRightActions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:layout_marginTop="24dp"
+            android:layout_marginEnd="12dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/btnMute"
+                android:layout_width="@dimen/player_top_btn_size"
+                android:layout_height="@dimen/player_top_btn_size"
+                android:layout_margin="4dp"
+                android:background="@drawable/bg_player_btn_pill"
+                android:contentDescription="@string/cd_mute"
+                android:padding="@dimen/player_top_icon_pad"
+                android:src="@drawable/ic_volume" />
+
+            <ImageView
+                android:id="@+id/btnRotate"
+                android:layout_width="@dimen/player_top_btn_size"
+                android:layout_height="@dimen/player_top_btn_size"
+                android:layout_margin="4dp"
+                android:background="@drawable/bg_player_btn_pill"
+                android:contentDescription="@string/cd_rotate"
+                android:padding="@dimen/player_top_icon_pad"
+                android:src="@drawable/ic_rotate" />
+
+            <ImageView
+                android:id="@+id/btnScreenshot"
+                android:layout_width="@dimen/player_top_btn_size"
+                android:layout_height="@dimen/player_top_btn_size"
+                android:layout_margin="4dp"
+                android:background="@drawable/bg_player_btn_pill"
+                android:contentDescription="@string/cd_screenshot"
+                android:padding="@dimen/player_top_icon_pad"
+                android:src="@drawable/ic_screenshot" />
         </LinearLayout>
 
         <LinearLayout
@@ -433,29 +397,43 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="-2dp"
-                android:paddingHorizontal="6dp">
+                android:paddingHorizontal="4dp">
 
                 <TextView
                     android:id="@+id/tvCurrentTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_alignParentStart="true"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="36dp"
+                    android:paddingHorizontal="8dp"
                     android:shadowColor="#CC000000"
                     android:shadowRadius="4"
                     android:text="00:00"
-                    android:textColor="#9CA3AF"
-                    android:textSize="12sp" />
+                    android:textColor="@color/nexa_text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvRemainingTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="36dp"
+                    android:paddingHorizontal="8dp"
                     android:shadowColor="#CC000000"
                     android:shadowRadius="4"
                     android:text="-00:00"
-                    android:textColor="#9CA3AF"
-                    android:textSize="12sp" />
+                    android:textColor="@color/nexa_text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </RelativeLayout>
         </LinearLayout>
 

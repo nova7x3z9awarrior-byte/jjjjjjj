@@ -1,29 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:pathData="M24,8 L84,8 A16,16 0 0,1 100,24 L100,84 A16,16 0 0,1 84,100 L24,100 A16,16 0 0,1 8,84 L8,24 A16,16 0 0,1 24,8 Z"
-        android:fillColor="#0B1320"
-        android:strokeWidth="2.5"
-        android:strokeColor="#222938" />
-    <path android:pathData="M36,30 C36,27.2 39.2,25.5 41.6,27 L77.4,49.5 C79.8,51 79.8,54.5 77.4,56 L41.6,78.5 C39.2,80 36,78.3 36,75.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="36"
-                android:startY="27"
-                android:endX="78"
-                android:endY="78"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#60A5FA" />
-                <item android:offset="0.55" android:color="#4A89F3" />
-                <item android:offset="1.0" android:color="#2563EB" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
-        android:pathData="M43,43.5 C50,40.5 58,44 62,48.5 C56.5,48.5 50,51 44.5,56.5 C43.2,51 43,47 43,43.5 Z"
-        android:fillColor="#55FFFFFF" />
+        android:fillColor="#171B26"
+        android:pathData="M9,2h14c3.87,0 7,3.13 7,7v14c0,3.87 -3.13,7 -7,7H9c-3.87,0 -7,-3.13 -7,-7V9c0,-3.87 3.13,-7 7,-7z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="1.8"
+        android:strokeColor="#4D8FF5"
+        android:pathData="M9.5,3.5h13c3.31,0 6,2.69 6,6v13c0,3.31 -2.69,6 -6,6h-13c-3.31,0 -6,-2.69 -6,-6v-13c0,-3.31 2.69,-6 6,-6z" />
+    <path
+        android:fillColor="#F1F2F6"
+        android:pathData="M12.5,10.2c0,-0.85 0.92,-1.38 1.66,-0.95l9.1,5.3c0.73,0.42 0.73,1.48 0,1.9l-9.1,5.3c-0.74,0.43 -1.66,-0.1 -1.66,-0.95V10.2z" />
 </vector>

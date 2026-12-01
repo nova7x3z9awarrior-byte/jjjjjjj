@@ -63,8 +63,8 @@ final class UiHelper {
             et.setText(initialText);
             et.setSelection(initialText.length());
         }
-        et.setTextColor(0xFFF3F4F6);
-        et.setHintTextColor(0xFF6B7280);
+        et.setTextColor(0xFFF1F2F6);
+        et.setHintTextColor(0xFF777B87);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         et.setBackgroundResource(R.drawable.bg_dialog_border);
         int pH = dp(ctx, 14);
@@ -136,13 +136,13 @@ final class UiHelper {
 
         ImageView iv = new ImageView(ctx);
         iv.setImageResource(iconRes);
-        iv.setImageTintList(ColorStateList.valueOf(danger ? 0xFFF87171 : 0xFFE5E7EB));
+        iv.setImageTintList(ColorStateList.valueOf(danger ? 0xFFF04444 : 0xFFB8BBC5));
         int iconSize = dp(ctx, 22);
         row.addView(iv, new LinearLayout.LayoutParams(iconSize, iconSize));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(danger ? 0xFFF87171 : 0xFFF3F4F6);
+        tv.setTextColor(danger ? 0xFFF04444 : 0xFFF1F2F6);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.setMargins(dp(ctx, 14), 0, dp(ctx, 8), 0);

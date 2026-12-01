@@ -61,21 +61,10 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
         FolderItem f = items.get(pos);
         h.tvName.setText(f.name);
         int newCount = 0;
-        int audioCount = 0;
-        int videoCount = 0;
         for (VideoItem v : f.videos) {
             if (v.isNew() && (v.path == null || !watchedSet.contains(v.path))) newCount++;
-            if (v.isAudioOnly) audioCount++;
-            else videoCount++;
         }
-        String countStr;
-        if (videoCount > 0 && audioCount > 0) {
-            countStr = f.videos.size() + " items (" + videoCount + " video, " + audioCount + " audio)";
-        } else if (audioCount > 0) {
-            countStr = audioCount + (audioCount == 1 ? " track" : " tracks");
-        } else {
-            countStr = f.videos.size() + (f.videos.size() == 1 ? " video" : " videos");
-        }
+        String countStr = f.videos.size() + (f.videos.size() == 1 ? " video" : " videos");
         if (f.isSafFolder) {
             countStr = "SAF • " + countStr;
         }
@@ -95,7 +84,7 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
             h.tvName.setTextColor(accentColor);
         } else {
             h.tvNewCount.setVisibility(View.GONE);
-            h.tvName.setTextColor(0xFFF3F4F6);
+            h.tvName.setTextColor(0xFFF1F2F6);
         }
         h.itemView.setOnClickListener(v -> listener.onClick(f));
         h.btnMore.setOnClickListener(v -> listener.onMore(f, v));
@@ -130,6 +119,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
     private Set<String> watchedSet, favSet, completedSet;
     private int accentColor, accentSoftColor;
     private boolean showBadges, showExt;
+    private String activeResumePath = null;
     private static final ExecutorService EXEC = Executors.newFixedThreadPool(3);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(20 * 1024 * 1024) {
@@ -146,6 +136,10 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         refreshPrefs();
     }
 
+    void setActiveResumePath(String path) {
+        this.activeResumePath = path;
+    }
+
     void refreshPrefs() {
         this.watchedSet = prefs.getWatchedSnapshot();
         this.favSet = prefs.getFavorites();
@@ -158,7 +152,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
 
     public static void loadThumbnail(Context ctx, VideoItem item, ImageView iv) {
         if (ctx == null || item == null || iv == null) return;
-        if (item.isVaultItem || item.isAudioOnly || item.path == null) {
+        if (item.isVaultItem || item.path == null) {
             iv.setTag(null);
             iv.setImageBitmap(null);
             return;
@@ -227,20 +221,21 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
 
     @Override public void onBindViewHolder(@NonNull VH h, int pos) {
         VideoItem item = items.get(pos);
-        String name = item.title != null ? item.title : (item.isAudioOnly ? "Audio" : "Video");
+        String name = item.title != null ? item.title : "Video";
         if (!showExt && name.contains(".")) name = name.substring(0, name.lastIndexOf('.'));
         h.tvTitle.setText(name);
 
         long saved = !item.isVaultItem && item.path != null ? prefs.getPosition(item.path) : 0;
         boolean hasProgress = saved > 1000 && item.duration > 0;
-        h.tvTitle.setTextColor(hasProgress ? accentColor : 0xFFE8EDF5);
+        boolean isActiveResume = activeResumePath != null && activeResumePath.equals(item.path);
+        h.tvTitle.setTextColor(isActiveResume ? 0xFF4D8FF5 : 0xFFF1F2F6);
 
         boolean isWatched = item.path != null && watchedSet.contains(item.path);
         boolean isCompleted = item.path != null && completedSet != null && completedSet.contains(item.path);
         boolean isFav = item.path != null && favSet.contains(item.path);
 
         h.tvBadgeNew.setVisibility(showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE);
-        h.tvBadgeSrt.setVisibility(showBadges && !item.isAudioOnly && item.hasSrt ? View.VISIBLE : View.GONE);
+        h.tvBadgeSrt.setVisibility(showBadges && item.hasSrt ? View.VISIBLE : View.GONE);
         h.tvBadge4k.setVisibility(showBadges && item.is4K() ? View.VISIBLE : View.GONE);
         if (h.ivFavStar != null) {
             h.ivFavStar.setVisibility(!item.isVaultItem && isFav ? View.VISIBLE : View.GONE);
@@ -255,22 +250,16 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         }
 
         if (h.ivAudioPlaceIcon != null) {
-            if (item.isAudioOnly) {
-                h.ivAudioPlaceIcon.setVisibility(View.VISIBLE);
-                h.ivAudioPlaceIcon.setImageTintList(ColorStateList.valueOf(accentColor));
-            } else {
-                h.ivAudioPlaceIcon.setVisibility(View.GONE);
-            }
+            h.ivAudioPlaceIcon.setVisibility(View.GONE);
         }
 
-        String resTag = item.isAudioOnly ? "AUDIO" : item.getQualityBadge();
-        String ext = item.getExtension().toUpperCase(Locale.US);
+        String resTag = item.getQualityBadge();
         String sizeTag = formatSize(item.size);
         if (hasProgress) {
             String progressText = fmt(saved) + " / " + fmt(item.duration);
             if (showBadges && !sizeTag.isEmpty()) progressText += " • " + sizeTag;
             h.tvMeta.setText(progressText);
-            h.tvMeta.setTextColor(accentColor);
+            h.tvMeta.setTextColor(isActiveResume ? 0xFF65A3FF : 0xFFA1A3AD);
             if (showBadges) {
                 h.thumbProgressTrack.setVisibility(View.VISIBLE);
                 h.thumbProgressFill.setBackgroundColor(accentColor);
@@ -281,7 +270,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
                 h.thumbProgressTrack.setVisibility(View.GONE);
             }
         } else {
-            h.tvMeta.setTextColor(isCompleted ? 0xFF34D399 : 0xFF8C97AB);
+            h.tvMeta.setTextColor(isCompleted ? 0xFF26BFA5 : 0xFFA1A3AD);
             if (showBadges) {
                 StringBuilder meta = new StringBuilder();
                 if (item.isVaultItem) meta.append("Encrypted");
@@ -289,10 +278,6 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
                 if (!resTag.isEmpty()) {
                     if (meta.length() > 0) meta.append(" • ");
                     meta.append(resTag);
-                }
-                if (item.isAudioOnly && !ext.isEmpty()) {
-                    if (meta.length() > 0) meta.append(" • ");
-                    meta.append(ext);
                 }
                 if (!sizeTag.isEmpty()) {
                     if (meta.length() > 0) meta.append(" • ");

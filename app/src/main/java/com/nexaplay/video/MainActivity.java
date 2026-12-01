@@ -21,9 +21,10 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -32,7 +33,6 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
@@ -70,13 +70,13 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private AppBarLayout appBarLayout;
-    private TextView tvTopTitle, tvEmpty, tvSelectedCount, tvAllFoldersDrop, tvNavVideo, tvNavSettings, tvCountSummary;
-    private TextView tvChipContinue, tvChipAudio, tvChipRecentlyAdded, tvChipUnplayed, tvChipRecent, tvChipFavs, tvChipPlaylist;
-    private ImageView btnBackMain, ivBrandLogo, btnViewToggle, btnFilter, btnRescan, btnAddSafFolder, ivNavVideo, ivNavSettings;
+    private TextView tvTopTitle, tvEmpty, tvSelectedCount, tvAllFoldersDrop, tvNavVideo, tvNavSettings, tvCountSummary, tvPullRefresh;
+    private TextView tvChipContinue, tvChipRecentlyAdded, tvChipUnplayed, tvChipRecent, tvChipFavs, tvChipPlaylist;
+    private ImageView btnBackMain, ivBrandLogo, btnViewToggle, btnFilter, ivNavVideo, ivNavSettings;
     private SearchView searchView;
-    private ProgressBar scanProgressBar;
-    private LinearLayout multiSelectBar, fabResumePill, emptyContainer;
-    private LinearLayout chipContinue, chipAudio, chipRecentlyAdded, chipUnplayed, chipRecent, chipFavs, chipPlaylist;
+    private ProgressBar scanProgressBar, pullRefreshSpinner;
+    private LinearLayout multiSelectBar, fabResumePill, emptyContainer, pullRefreshHeader;
+    private LinearLayout chipContinue, chipRecentlyAdded, chipUnplayed, chipRecent, chipFavs, chipPlaylist;
     private View chipBar, subFilterBar, mainRoot, settingsTabPanel, homeCoordinator;
     private PrefsManager prefs;
     private VaultManager vaultManager;
@@ -85,6 +85,8 @@ public class MainActivity extends AppCompatActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean scanRunning = false;
     private boolean searchHasText = false, sortAsc = true;
+    private boolean pullingDown = false, pullTriggered = false;
+    private float pullStartX = 0f, pullStartY = 0f;
     private Boolean lastIsGrid = null;
     private int lastGridCols = -1;
     private String lastRenderKey = null, pendingRestoreFolderName = null, currentSearchQuery = "";
@@ -136,10 +138,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         prefs = new PrefsManager(this);
-        sortMode = prefs.getSortMode();
-        sortAsc = prefs.isSortAsc();
-        int m = prefs.getThemeMode();
-        AppCompatDelegate.setDefaultNightMode(m == 1 ? AppCompatDelegate.MODE_NIGHT_NO : m == 2 ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        loadSortForCurrentScope();
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
@@ -149,6 +149,9 @@ public class MainActivity extends AppCompatActivity {
         homeCoordinator = findViewById(R.id.homeCoordinator);
         appBarLayout = findViewById(R.id.appBarLayout);
         recyclerView = findViewById(R.id.recyclerView);
+        pullRefreshHeader = findViewById(R.id.pullRefreshHeader);
+        pullRefreshSpinner = findViewById(R.id.pullRefreshSpinner);
+        tvPullRefresh = findViewById(R.id.tvPullRefresh);
         tvTopTitle = findViewById(R.id.tvTopTitle);
         tvEmpty = findViewById(R.id.tvEmpty);
         emptyContainer = findViewById(R.id.emptyContainer);
@@ -164,8 +167,6 @@ public class MainActivity extends AppCompatActivity {
         subFilterBar = findViewById(R.id.subFilterBar);
         chipContinue = findViewById(R.id.chipContinue);
         tvChipContinue = findViewById(R.id.tvChipContinue);
-        chipAudio = findViewById(R.id.chipAudio);
-        tvChipAudio = findViewById(R.id.tvChipAudio);
         chipRecentlyAdded = findViewById(R.id.chipRecentlyAdded);
         tvChipRecentlyAdded = findViewById(R.id.tvChipRecentlyAdded);
         chipUnplayed = findViewById(R.id.chipUnplayed);
@@ -179,8 +180,6 @@ public class MainActivity extends AppCompatActivity {
         tvAllFoldersDrop = findViewById(R.id.tvAllFoldersDrop);
         btnFilter = findViewById(R.id.btnFilter);
         btnViewToggle = findViewById(R.id.btnViewToggle);
-        btnRescan = findViewById(R.id.btnRescan);
-        btnAddSafFolder = findViewById(R.id.btnAddSafFolder);
         fabResumePill = findViewById(R.id.fabResumePill);
         ivNavVideo = findViewById(R.id.ivNavVideo);
         ivNavSettings = findViewById(R.id.ivNavSettings);
@@ -200,9 +199,11 @@ public class MainActivity extends AppCompatActivity {
 
         recyclerView.setHasFixedSize(true);
         recyclerView.setItemViewCacheSize(24);
+        recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         if (appBarLayout != null) {
             appBarLayout.addOnOffsetChangedListener((ab, offset) -> currentHeaderExpanded = (offset == 0));
         }
+        setupSmoothChipBarAndPullRefresh();
         styleSearchView();
 
         btnBackMain.setOnClickListener(v -> {
@@ -211,11 +212,6 @@ public class MainActivity extends AppCompatActivity {
             openFolder = null;
             category = 0;
             renderLocal();
-        });
-        btnAddSafFolder.setOnClickListener(v -> safFolderPickerLauncher.launch(null));
-        btnRescan.setOnClickListener(v -> {
-            Toast.makeText(this, "Rescanning offline library...", Toast.LENGTH_SHORT).show();
-            loadVideos(false);
         });
         btnFilter.setOnClickListener(v -> showFilterSheet());
         btnViewToggle.setOnClickListener(v -> {
@@ -229,12 +225,11 @@ public class MainActivity extends AppCompatActivity {
             PopupMenu pm = UiHelper.popupMenu(this, v);
             pm.getMenu().add(0, 0, 0, "All folders");
             pm.getMenu().add(0, 1, 1, "All videos");
-            pm.getMenu().add(0, 6, 2, "All audio files");
-            pm.getMenu().add(0, 7, 3, "Continue watching");
-            pm.getMenu().add(0, 5, 4, "Recently added");
-            pm.getMenu().add(0, 8, 5, "Unplayed");
-            pm.getMenu().add(0, 9, 6, "Short clips");
-            pm.getMenu().add(0, 10, 7, "Long clips");
+            pm.getMenu().add(0, 7, 2, "Continue watching");
+            pm.getMenu().add(0, 5, 3, "Recently added");
+            pm.getMenu().add(0, 8, 4, "Unplayed");
+            pm.getMenu().add(0, 9, 5, "Short clips");
+            pm.getMenu().add(0, 10, 6, "Long clips");
             pm.setOnMenuItemClickListener(mi -> {
                 category = mi.getItemId();
                 openFolder = null;
@@ -245,7 +240,6 @@ public class MainActivity extends AppCompatActivity {
         });
 
         chipContinue.setOnClickListener(v -> toggleChipCategory(7));
-        chipAudio.setOnClickListener(v -> toggleChipCategory(6));
         chipRecentlyAdded.setOnClickListener(v -> toggleChipCategory(5));
         chipUnplayed.setOnClickListener(v -> toggleChipCategory(8));
         chipRecent.setOnClickListener(v -> toggleChipCategory(2));
@@ -270,14 +264,12 @@ public class MainActivity extends AppCompatActivity {
             if (navMode != 0) {
                 navMode = 0;
                 renderLocal();
-                animateNavPill(ivNavVideo);
             }
         });
         findViewById(R.id.navSettingsTab).setOnClickListener(v -> {
             if (navMode != 1) {
                 closeSearch();
                 showSettingsTab();
-                animateNavPill(ivNavSettings);
             }
         });
 
@@ -379,17 +371,116 @@ public class MainActivity extends AppCompatActivity {
         return seg != null && !seg.isEmpty() ? seg : "SAF Folder";
     }
 
+    private void setupSmoothChipBarAndPullRefresh() {
+        if (chipBar != null) {
+            chipBar.setOnTouchListener(new View.OnTouchListener() {
+                float downX, downY;
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        downX = e.getX();
+                        downY = e.getY();
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    } else if (a == MotionEvent.ACTION_MOVE) {
+                        float dx = Math.abs(e.getX() - downX);
+                        float dy = Math.abs(e.getY() - downY);
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(dx >= dy || dy < 18f);
+                    } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    return false;
+                }
+            });
+        }
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final float maxPullPx = UiHelper.dp(this, 108);
+        final float triggerPx = UiHelper.dp(this, 62);
+        recyclerView.setOnTouchListener((v, e) -> {
+            if (scanRunning || navMode != 0) {
+                pullingDown = false;
+                pullTriggered = false;
+                return false;
+            }
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                pullStartX = e.getX();
+                pullStartY = e.getY();
+                pullingDown = false;
+                pullTriggered = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dy = e.getY() - pullStartY;
+                float dx = Math.abs(e.getX() - pullStartX);
+                if (!pullingDown) {
+                    if (currentHeaderExpanded && !recyclerView.canScrollVertically(-1)
+                            && dy > touchSlop && dy > dx * 1.25f) {
+                        pullingDown = true;
+                        pullStartY = e.getY();
+                        if (pullRefreshHeader != null) {
+                            pullRefreshHeader.setVisibility(View.VISIBLE);
+                            pullRefreshSpinner.setVisibility(View.GONE);
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+                float pulled = Math.max(0f, Math.min(maxPullPx, (e.getY() - pullStartY) * 0.45f));
+                recyclerView.setTranslationY(pulled);
+                pullTriggered = pulled >= triggerPx;
+                if (pullRefreshHeader != null) {
+                    pullRefreshHeader.setAlpha(Math.min(1f, pulled / Math.max(1f, triggerPx)));
+                    tvPullRefresh.setText(pullTriggered ? "Release to refresh" : "Pull to refresh");
+                }
+                return true;
+            }
+            if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullingDown) {
+                pullingDown = false;
+                if (action == MotionEvent.ACTION_UP && pullTriggered) {
+                    pullTriggered = false;
+                    if (pullRefreshHeader != null) {
+                        pullRefreshHeader.setVisibility(View.VISIBLE);
+                        pullRefreshHeader.setAlpha(1f);
+                        pullRefreshSpinner.setVisibility(View.VISIBLE);
+                        tvPullRefresh.setText("Refreshing library...");
+                    }
+                    recyclerView.animate().translationY(UiHelper.dp(this, 52)).setDuration(140).start();
+                    loadVideos(false);
+                } else {
+                    pullTriggered = false;
+                    resetPullRefreshVisuals();
+                }
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void resetPullRefreshVisuals() {
+        if (recyclerView != null && recyclerView.getTranslationY() != 0f) {
+            recyclerView.animate().translationY(0f).setDuration(170).start();
+        }
+        if (pullRefreshSpinner != null) pullRefreshSpinner.setVisibility(View.GONE);
+        if (pullRefreshHeader != null) pullRefreshHeader.setVisibility(View.GONE);
+    }
+
+    private void loadSortForCurrentScope() {
+        String key = PrefsManager.sortScopeKey(openFolder, category);
+        sortMode = prefs.getSortMode(key);
+        sortAsc = prefs.isSortAsc(key);
+    }
+
     private void styleSearchView() {
         EditText et = searchView.findViewById(androidx.appcompat.R.id.search_src_text);
         if (et != null) {
-            et.setTextColor(0xFFF3F4F6);
-            et.setHintTextColor(0xFF6B7280);
+            et.setTextColor(0xFFF1F2F6);
+            et.setHintTextColor(0xFF777B87);
             et.setTextSize(14f);
         }
         ImageView closeBtn = searchView.findViewById(androidx.appcompat.R.id.search_close_btn);
-        if (closeBtn != null) closeBtn.setColorFilter(0xFF9CA3AF);
+        if (closeBtn != null) closeBtn.setColorFilter(0xFFB8BBC5);
         ImageView magIcon = searchView.findViewById(androidx.appcompat.R.id.search_mag_icon);
-        if (magIcon != null) magIcon.setColorFilter(0xFF9CA3AF);
+        if (magIcon != null) magIcon.setColorFilter(0xFFB8BBC5);
     }
 
     private void toggleSearch() {
@@ -404,21 +495,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void animateNavPill(View pill) {
-        if (pill == null) return;
-        pill.animate().cancel();
-        pill.setScaleX(0.84f);
-        pill.setScaleY(0.88f);
-        pill.setAlpha(0.75f);
-        pill.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(180)
-                .setInterpolator(new OvershootInterpolator(1.6f))
-                .start();
-    }
-
     private void applyCustomAccent() {
         int accent = prefs.getAccentColor();
         int accentSoft = prefs.getAccentSoftColor();
@@ -428,15 +504,15 @@ public class MainActivity extends AppCompatActivity {
         fabResumePill.setBackground(fabBg);
         scanProgressBar.setIndeterminateTintList(ColorStateList.valueOf(accent));
         multiSelectBar.setBackgroundColor(accentSoft);
-        ((TextView) findViewById(R.id.btnBatchFav)).setTextColor(accent);
-        ((TextView) findViewById(R.id.btnBatchPlaylist)).setTextColor(accent);
-        ((TextView) findViewById(R.id.btnBatchVault)).setTextColor(accent);
+        ((TextView) findViewById(R.id.btnBatchFav)).setTextColor(0xFF65A3FF);
+        ((TextView) findViewById(R.id.btnBatchPlaylist)).setTextColor(0xFF65A3FF);
+        ((TextView) findViewById(R.id.btnBatchVault)).setTextColor(0xFF65A3FF);
         ImageView tabVaultIcon = findViewById(R.id.ivTabVaultIcon);
         ImageView tabSettingsIcon = findViewById(R.id.ivTabSettingsIcon);
-        if (tabVaultIcon != null) tabVaultIcon.setImageTintList(ColorStateList.valueOf(accent));
-        if (tabSettingsIcon != null) tabSettingsIcon.setImageTintList(ColorStateList.valueOf(accent));
+        if (tabVaultIcon != null) tabVaultIcon.setImageTintList(ColorStateList.valueOf(0xFF65A3FF));
+        if (tabSettingsIcon != null) tabSettingsIcon.setImageTintList(ColorStateList.valueOf(0xFF65A3FF));
         if (btnFilter != null) {
-            btnFilter.setImageTintList(ColorStateList.valueOf(filterSpec.isActive() ? accent : 0xFF8C97AB));
+            btnFilter.setImageTintList(ColorStateList.valueOf(filterSpec.isActive() ? accent : 0xFFB8BBC5));
         }
 
         GradientDrawable pillBg = new GradientDrawable();
@@ -444,10 +520,14 @@ public class MainActivity extends AppCompatActivity {
         pillBg.setCornerRadius(UiHelper.dp(this, 14));
         if (navMode == 0) {
             ivNavVideo.setBackground(pillBg);
+            ivNavVideo.setImageTintList(ColorStateList.valueOf(0xFF5796FF));
             ivNavSettings.setBackground(null);
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFFB8BBC5));
         } else {
             ivNavSettings.setBackground(pillBg);
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF5796FF));
             ivNavVideo.setBackground(null);
+            ivNavVideo.setImageTintList(ColorStateList.valueOf(0xFFB8BBC5));
         }
     }
 
@@ -650,7 +730,10 @@ public class MainActivity extends AppCompatActivity {
             } else if (!layoutChanged && !wantFolders && curAdapter instanceof VideoAdapter) {
                 Parcelable rvState = recyclerView.getLayoutManager() != null
                         ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
-                ((VideoAdapter) curAdapter).refreshPrefs();
+                VideoAdapter va = (VideoAdapter) curAdapter;
+                va.refreshPrefs();
+                VideoItem resumeTarget = prefs.resolveResumeTarget(openFolder, allVideos);
+                va.setActiveResumePath(resumeTarget != null ? resumeTarget.path : null);
                 curAdapter.notifyDataSetChanged();
                 restoreScrollStateForKey(destKey, rvState);
                 ensureLastPlayedVisible();
@@ -716,12 +799,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean hasPerm() {
         if (Build.VERSION.SDK_INT >= 34) {
             return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-                    || ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
                     || ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED;
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-                    || ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
         }
         return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
@@ -729,9 +810,9 @@ public class MainActivity extends AppCompatActivity {
     private void checkPerms() {
         if (!hasPerm()) {
             String[] perms = Build.VERSION.SDK_INT >= 34
-                    ? new String[]{Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
+                    ? new String[]{Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
                     : Build.VERSION.SDK_INT >= 33
-                    ? new String[]{Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO}
+                    ? new String[]{Manifest.permission.READ_MEDIA_VIDEO}
                     : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
             ActivityCompat.requestPermissions(this, perms, 101);
         } else {
@@ -750,7 +831,7 @@ public class MainActivity extends AppCompatActivity {
         if (!silent) {
             scanProgressBar.setVisibility(View.VISIBLE);
             if (allFolders.isEmpty() && allVideos.isEmpty()) {
-                tvEmpty.setText("Scanning offline media...");
+                tvEmpty.setText("Scanning offline videos...");
                 emptyContainer.setVisibility(View.VISIBLE);
             } else {
                 emptyContainer.setVisibility(View.GONE);
@@ -763,6 +844,7 @@ public class MainActivity extends AppCompatActivity {
                 scanRunning = false;
                 if (isFinishing() || isDestroyed()) return;
                 scanProgressBar.setVisibility(View.GONE);
+                resetPullRefreshVisuals();
                 if (!silent || changed || !libraryLoaded) {
                     allVideos.clear(); allVideos.addAll(res.allMedia);
                     allFolders.clear(); allFolders.addAll(res.folders);
@@ -786,23 +868,22 @@ public class MainActivity extends AppCompatActivity {
         activeChipBg.setColor(accent);
         activeChipBg.setCornerRadius(UiHelper.dp(this, 18));
 
-        styleChip(chipContinue, tvChipContinue, category == 7, activeChipBg);
-        styleChip(chipAudio, tvChipAudio, category == 6, activeChipBg);
-        styleChip(chipRecentlyAdded, tvChipRecentlyAdded, category == 5, activeChipBg);
-        styleChip(chipUnplayed, tvChipUnplayed, category == 8, activeChipBg);
         styleChip(chipRecent, tvChipRecent, category == 2, activeChipBg);
         styleChip(chipFavs, tvChipFavs, category == 3, activeChipBg);
         styleChip(chipPlaylist, tvChipPlaylist, category == 4, activeChipBg);
+        styleChip(chipContinue, tvChipContinue, category == 7, activeChipBg);
+        styleChip(chipUnplayed, tvChipUnplayed, category == 8, activeChipBg);
+        styleChip(chipRecentlyAdded, tvChipRecentlyAdded, category == 5, activeChipBg);
     }
 
     private void styleChip(LinearLayout chip, TextView tv, boolean active, GradientDrawable template) {
         if (chip == null || tv == null) return;
         if (active && template.getConstantState() != null) {
             chip.setBackground(template.getConstantState().newDrawable());
-            tv.setTextColor(Color.WHITE);
+            tv.setTextColor(0xFFF1F2F6);
         } else {
             chip.setBackgroundResource(R.drawable.bg_chip_pill);
-            tv.setTextColor(0xFFE8EDF5);
+            tv.setTextColor(0xFFF1F2F6);
         }
     }
 
@@ -821,7 +902,6 @@ public class MainActivity extends AppCompatActivity {
     private String dropdownLabelForCategory() {
         switch (category) {
             case 1: return "All videos  ▾";
-            case 6: return "All audio files  ▾";
             case 7: return "Continue watching  ▾";
             case 5: return "Recently added  ▾";
             case 8: return "Unplayed  ▾";
@@ -833,12 +913,13 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderLocal() {
         navMode = 0;
+        loadSortForCurrentScope();
         settingsTabPanel.setVisibility(View.GONE);
         homeCoordinator.setVisibility(View.VISIBLE);
         recyclerView.setVisibility(View.VISIBLE);
         applyCustomAccent();
-        tvNavVideo.setTextColor(Color.WHITE);
-        tvNavSettings.setTextColor(0xFF9CA3AF);
+        tvNavVideo.setTextColor(0xFFF1F2F6);
+        tvNavSettings.setTextColor(0xFFA1A3AD);
 
         String destKey = currentDestKey();
         boolean sameDestination = destKey.equals(lastRenderKey);
@@ -858,7 +939,6 @@ public class MainActivity extends AppCompatActivity {
             appBarLayout.setExpanded(wantExpanded == null || wantExpanded, false);
         }
 
-        boolean isHome = (openFolder == null && (category == 0 || category == 1));
         chipBar.setVisibility(openFolder == null ? View.VISIBLE : View.GONE);
         subFilterBar.setVisibility(View.VISIBLE);
         tvAllFoldersDrop.setVisibility(openFolder == null ? View.VISIBLE : View.GONE);
@@ -872,11 +952,12 @@ public class MainActivity extends AppCompatActivity {
 
         if (openFolder != null) {
             for (FolderItem f : allFolders) if (f.name.equals(openFolder.name)) { openFolder = f; break; }
+            loadSortForCurrentScope();
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(false);
             tvTopTitle.setText(openFolder.name);
-            tvTopTitle.setTextColor(0xFFF3F4F6);
+            tvTopTitle.setTextColor(0xFFF1F2F6);
             currentVideos.clear(); currentVideos.addAll(openFolder.videos);
             showVideoList();
             restoreScrollStateForKey(destKey, preservedScroll);
@@ -886,13 +967,13 @@ public class MainActivity extends AppCompatActivity {
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(false);
-            tvTopTitle.setTextColor(0xFFF3F4F6);
+            tvTopTitle.setTextColor(0xFFF1F2F6);
         } else {
             btnBackMain.setVisibility(View.GONE);
             ivBrandLogo.setVisibility(View.VISIBLE);
             styleTopTitle(true);
             tvTopTitle.setText(R.string.app_name);
-            tvTopTitle.setTextColor(0xFFF3F4F6);
+            tvTopTitle.setTextColor(0xFFF1F2F6);
         }
 
         if (category == 0 && !filterSpec.isActive()) {
@@ -902,13 +983,12 @@ public class MainActivity extends AppCompatActivity {
             else for (FolderItem f : allFolders) if (f.name.toLowerCase(Locale.US).contains(currentSearchQuery.toLowerCase(Locale.US))) filteredFolders.add(f);
             attachFolderAdapter();
         } else if (category == 0) {
-            // Active filter switches folder root temporarily to matching filtered media
             currentVideos.clear();
             currentVideos.addAll(allVideos);
             showVideoList();
         } else if (category == 1) {
             currentVideos.clear();
-            for (VideoItem v : allVideos) if (!v.isAudioOnly) currentVideos.add(v);
+            currentVideos.addAll(allVideos);
             showVideoList();
         } else if (category == 2) {
             tvTopTitle.setText("Recent");
@@ -938,11 +1018,6 @@ public class MainActivity extends AppCompatActivity {
                 Collections.sort(currentVideos, (a, b) -> Long.compare(b.dateAdded, a.dateAdded));
             }
             applyCurrentFilterAndAttach();
-        } else if (category == 6) {
-            tvTopTitle.setText("Audio Library");
-            currentVideos.clear();
-            for (VideoItem v : allVideos) if (v.isAudioOnly) currentVideos.add(v);
-            showVideoList();
         } else if (category == 7) {
             tvTopTitle.setText("Continue Watching");
             currentVideos.clear();
@@ -965,13 +1040,13 @@ public class MainActivity extends AppCompatActivity {
             tvTopTitle.setText("Short Clips");
             long maxMs = prefs.getShortClipMaxSec() * 1000L;
             currentVideos.clear();
-            for (VideoItem v : allVideos) if (!v.isAudioOnly && v.duration > 0 && v.duration <= maxMs) currentVideos.add(v);
+            for (VideoItem v : allVideos) if (v.duration > 0 && v.duration <= maxMs) currentVideos.add(v);
             showVideoList();
         } else if (category == 10) {
             tvTopTitle.setText("Long Clips");
             long minMs = prefs.getLongClipMinMin() * 60_000L;
             currentVideos.clear();
-            for (VideoItem v : allVideos) if (!v.isAudioOnly && v.duration >= minMs) currentVideos.add(v);
+            for (VideoItem v : allVideos) if (v.duration >= minMs) currentVideos.add(v);
             showVideoList();
         } else {
             sortFolders(allFolders);
@@ -1004,15 +1079,15 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnTopMore).setVisibility(View.GONE);
         styleTopTitle(false);
         tvTopTitle.setText("Settings");
-        tvTopTitle.setTextColor(0xFFF3F4F6);
+        tvTopTitle.setTextColor(0xFFF1F2F6);
         applyCustomAccent();
-        tvNavVideo.setTextColor(0xFF9CA3AF);
-        tvNavSettings.setTextColor(Color.WHITE);
+        tvNavVideo.setTextColor(0xFFA1A3AD);
+        tvNavSettings.setTextColor(0xFFF1F2F6);
     }
 
     private void attachFolderAdapter() {
         tvCountSummary.setText(filteredFolders.size() + (filteredFolders.size() == 1 ? " folder" : " folders"));
-        tvEmpty.setText("No offline media found on device");
+        tvEmpty.setText("No offline videos found on device");
         emptyContainer.setVisibility(filteredFolders.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         recyclerView.setAdapter(new FolderAdapter(filteredFolders, prefs, prefs.isGridView(), new FolderAdapter.OnFolderClick() {
             @Override public void onClick(FolderItem f) {
@@ -1032,10 +1107,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void attachVideoAdapter() {
         String filterBadge = filterSpec.isActive() ? " • Filtered" : "";
-        tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " item" : " items") + filterBadge);
-        tvEmpty.setText(filterSpec.isActive() ? "No items match current filters" : "No media items here yet");
+        tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " video" : " videos") + filterBadge);
+        tvEmpty.setText(filterSpec.isActive() ? "No videos match current filters" : "No videos here yet");
         emptyContainer.setVisibility(filteredVideos.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
-        recyclerView.setAdapter(new VideoAdapter(filteredVideos, selectedPaths, prefs, false, prefs.isGridView(), new VideoAdapter.OnVideoAction() {
+        VideoAdapter adapter = new VideoAdapter(filteredVideos, selectedPaths, prefs, false, prefs.isGridView(), new VideoAdapter.OnVideoAction() {
             @Override public void onPlay(int pos) { playList(filteredVideos, pos, false); }
             @Override public void onMore(VideoItem item, View anchor) { showVideoSheet(item); }
             @Override public void onToggleSelect(VideoItem item) {
@@ -1043,7 +1118,10 @@ public class MainActivity extends AppCompatActivity {
                 else selectedPaths.add(item.path);
                 updateBatchBar();
             }
-        }));
+        });
+        VideoItem resumeTarget = prefs.resolveResumeTarget(openFolder, allVideos);
+        adapter.setActiveResumePath(resumeTarget != null ? resumeTarget.path : null);
+        recyclerView.setAdapter(adapter);
     }
 
     private void showFilterSheet() {
@@ -1056,32 +1134,29 @@ public class MainActivity extends AppCompatActivity {
         root.setPadding(p, UiHelper.dp(this, 12), p, UiHelper.dp(this, 20));
 
         View handle = new View(this);
-        handle.setBackgroundColor(0xFF30384B);
+        handle.setBackgroundColor(0xFF292D3A);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 38), UiHelper.dp(this, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(handle, hlp);
 
         TextView hdr = new TextView(this);
-        hdr.setText("Filter Media");
-        hdr.setTextColor(0xFFF3F4F6);
+        hdr.setText("Filter Videos");
+        hdr.setTextColor(0xFFF1F2F6);
         hdr.setTextSize(17.5f);
         hdr.setTypeface(Typeface.DEFAULT_BOLD);
         hdr.setPadding(0, UiHelper.dp(this, 12), 0, UiHelper.dp(this, 8));
         root.addView(hdr);
 
-        final int[] tempType = {filterSpec.mediaType};
         final int[] tempDur = {filterSpec.durationBucket};
         final int[] tempRes = {filterSpec.resolutionBucket};
         final long[] tempSize = {filterSpec.minSizeBytes};
 
-        ScrollView sv = new ScrollView(this);
+        MaxHeightScrollView sv = new MaxHeightScrollView(this);
+        sv.setMaxHeightFraction(0.55f);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         sv.addView(col);
 
-        addFilterGroup(col, "Media Type",
-                new String[]{"All", "Videos Only", "Audio Only"},
-                tempType[0], accent, idx -> tempType[0] = idx);
         addFilterGroup(col, "Duration",
                 new String[]{"Any", "Short (< 1m)", "Medium (1–20m)", "Long (> 20m)"},
                 tempDur[0], accent, idx -> tempDur[0] = idx);
@@ -1095,7 +1170,7 @@ public class MainActivity extends AppCompatActivity {
                 new String[]{"Any Size", "50 MB+", "200 MB+", "1 GB+"},
                 curSizeIdx, accent, idx -> tempSize[0] = sizeOpts[idx]);
 
-        root.addView(sv, new LinearLayout.LayoutParams(-1, UiHelper.dp(this, 310)));
+        root.addView(sv, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1103,7 +1178,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView btnReset = new TextView(this);
         btnReset.setText("Reset");
-        btnReset.setTextColor(0xFFE8EDF5);
+        btnReset.setTextColor(0xFFF1F2F6);
         btnReset.setTextSize(14f);
         btnReset.setGravity(Gravity.CENTER);
         btnReset.setBackgroundResource(R.drawable.bg_chip_pill);
@@ -1130,7 +1205,7 @@ public class MainActivity extends AppCompatActivity {
             renderLocal();
         });
         btnApply.setOnClickListener(v -> {
-            filterSpec.mediaType = tempType[0];
+            filterSpec.mediaType = MediaLibraryScanner.FILTER_TYPE_ALL;
             filterSpec.durationBucket = tempDur[0];
             filterSpec.resolutionBucket = tempRes[0];
             filterSpec.minSizeBytes = tempSize[0];
@@ -1146,7 +1221,7 @@ public class MainActivity extends AppCompatActivity {
     private void addFilterGroup(LinearLayout parent, String title, String[] labels, int selectedIdx, int accent, java.util.function.IntConsumer onPick) {
         TextView lbl = new TextView(this);
         lbl.setText(title);
-        lbl.setTextColor(0xFF8C97AB);
+        lbl.setTextColor(0xFFA1A3AD);
         lbl.setTextSize(12f);
         lbl.setTypeface(Typeface.DEFAULT_BOLD);
         lbl.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 6));
@@ -1158,7 +1233,7 @@ public class MainActivity extends AppCompatActivity {
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(labels[i]);
-            rb.setTextColor(0xFFE8EDF5);
+            rb.setTextColor(0xFFF1F2F6);
             rb.setTextSize(14f);
             rb.setButtonTintList(tint);
             final int idx = i;
@@ -1342,8 +1417,7 @@ public class MainActivity extends AppCompatActivity {
         if (item.path.startsWith("content://")) return Uri.parse(item.path);
         if (item.id != null) {
             try {
-                Uri base = item.isAudioOnly ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                return ContentUris.withAppendedId(base, Long.parseLong(item.id));
+                return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, Long.parseLong(item.id));
             } catch (Exception ignored) {}
         }
         try {
@@ -1359,10 +1433,10 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         Intent sh = new Intent(Intent.ACTION_SEND);
-        sh.setType(item.isAudioOnly ? "audio/*" : "video/*");
+        sh.setType("video/*");
         sh.putExtra(Intent.EXTRA_STREAM, uri);
         sh.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(sh, item.isAudioOnly ? "Share Audio" : "Share Video"));
+        startActivity(Intent.createChooser(sh, "Share Video"));
     }
 
     private boolean renameMediaItem(VideoItem item, String newName) {
@@ -1488,6 +1562,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showSortSheet() {
+        loadSortForCurrentScope();
         BottomSheetDialog bs = new BottomSheetDialog(this);
         View v = getLayoutInflater().inflate(R.layout.dialog_sort, null);
         bs.setContentView(v);
@@ -1524,7 +1599,7 @@ public class MainActivity extends AppCompatActivity {
             else sortMode = MediaLibraryScanner.SORT_NAME;
 
             sortAsc = rgO.getCheckedRadioButtonId() == R.id.rbAsc;
-            prefs.setSort(sortMode, sortAsc);
+            prefs.setSort(PrefsManager.sortScopeKey(openFolder, category), sortMode, sortAsc);
             bs.dismiss();
             renderLocal();
         });
@@ -1577,10 +1652,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void playList(ArrayList<VideoItem> list, int pos, boolean bg) {
+        playList(list, pos, bg, false);
+    }
+
+    private void playList(ArrayList<VideoItem> list, int pos, boolean bg, boolean fromResume) {
         PlaylistHolder.currentList = new ArrayList<>(list);
         PlaylistHolder.currentIndex = pos;
         PlaylistHolder.startInBg = bg;
         Intent i = new Intent(this, PlayerActivity.class);
+        i.putExtra("from_resume", fromResume);
         if (pos >= 0 && pos < list.size()) {
             i.putExtra("fallback_path", list.get(pos).path);
             i.putExtra("fallback_title", list.get(pos).title);
@@ -1609,33 +1689,35 @@ public class MainActivity extends AppCompatActivity {
     private void resumeLast() {
         VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
         if (target == null) {
-            Toast.makeText(this, openFolder != null ? "No recent media in this folder" : "No recent media", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, openFolder != null ? "No recent video in this folder" : "No recent video", Toast.LENGTH_SHORT).show();
             return;
         }
         if (openFolder != null) {
             int filteredIdx = findVideoIndexByPath(filteredVideos, target.path);
             if (filteredIdx >= 0) {
-                playList(filteredVideos, filteredIdx, false);
+                playList(filteredVideos, filteredIdx, false, true);
                 return;
             }
             ArrayList<VideoItem> folderList = new ArrayList<>(openFolder.videos);
-            MediaLibraryScanner.sortVideos(folderList, sortMode, sortAsc, prefs);
+            String folderKey = PrefsManager.sortScopeKey(openFolder, 0);
+            MediaLibraryScanner.sortVideos(folderList, prefs.getSortMode(folderKey), prefs.isSortAsc(folderKey), prefs);
             int idx = Math.max(0, findVideoIndexByPath(folderList, target.path));
-            playList(folderList, idx, false);
+            playList(folderList, idx, false, true);
             return;
         }
         for (FolderItem f : allFolders) {
             if (findVideoIndexByPath(f.videos, target.path) >= 0) {
                 ArrayList<VideoItem> folderList = new ArrayList<>(f.videos);
-                MediaLibraryScanner.sortVideos(folderList, sortMode, sortAsc, prefs);
+                String folderKey = PrefsManager.sortScopeKey(f, 0);
+                MediaLibraryScanner.sortVideos(folderList, prefs.getSortMode(folderKey), prefs.isSortAsc(folderKey), prefs);
                 int idx = Math.max(0, findVideoIndexByPath(folderList, target.path));
-                playList(folderList, idx, false);
+                playList(folderList, idx, false, true);
                 return;
             }
         }
         ArrayList<VideoItem> s = new ArrayList<>();
         s.add(target);
-        playList(s, 0, false);
+        playList(s, 0, false, true);
     }
 
     private void promptAllFiles() {
@@ -1649,6 +1731,7 @@ public class MainActivity extends AppCompatActivity {
         else if (!selectedPaths.isEmpty()) { selectedPaths.clear(); updateBatchBar(); }
         else if (navMode == 1) { navMode = 0; renderLocal(); }
         else if (openFolder != null || category > 0 || filterSpec.isActive()) {
+            saveCurrentScrollState();
             openFolder = null;
             category = 0;
             filterSpec.reset();

@@ -17,16 +17,33 @@ public class PrefsManager {
     }
 
     public SharedPreferences raw() { return p; }
-    public int getThemeMode() { return p.getInt("theme_mode", 2); }
-    public void setThemeMode(int v) { p.edit().putInt("theme_mode", v).apply(); }
+    public int getThemeMode() { return 2; }
+    public void setThemeMode(int v) { p.edit().putInt("theme_mode", 2).apply(); }
     public int getOrientationMode() { return p.getInt("orient_mode", 0); }
     public int getVolumeSide() { return p.getInt("vol_side", 1); }
     public int getBrightSide() { return p.getInt("bright_side", 0); }
     public float getVerticalSensitivity() { return p.getFloat("v_sens", 2.5f); }
     public float getPinchSensitivity() { return p.getFloat("pinch_sens", 1.6f); }
-    public int getSortMode() { return p.getInt("sort_mode", 0); }
-    public boolean isSortAsc() { return p.getBoolean("sort_asc", true); }
-    public void setSort(int m, boolean asc) { p.edit().putInt("sort_mode", m).putBoolean("sort_asc", asc).apply(); }
+    public static String sortScopeKey(FolderItem openFolder, int category) {
+        if (openFolder != null && openFolder.name != null) return "F:" + openFolder.name;
+        if (category > 0) return "C:" + category;
+        return "__HOME__";
+    }
+    public int getSortMode() { return getSortMode("__HOME__"); }
+    public boolean isSortAsc() { return isSortAsc("__HOME__"); }
+    public void setSort(int m, boolean asc) { setSort("__HOME__", m, asc); }
+    public int getSortMode(String scopeKey) {
+        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
+        return p.getInt("sort_m_" + key, 0);
+    }
+    public boolean isSortAsc(String scopeKey) {
+        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
+        return p.getBoolean("sort_a_" + key, true);
+    }
+    public void setSort(String scopeKey, int m, boolean asc) {
+        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
+        p.edit().putInt("sort_m_" + key, m).putBoolean("sort_a_" + key, asc).apply();
+    }
     public float getDefaultSpeed() { return p.getFloat("def_speed", 1.0f); }
     public void setDefaultSpeed(float s) { p.edit().putFloat("def_speed", s).apply(); }
     public boolean isResumeEnabled() { return p.getBoolean("resume_play", true); }
@@ -53,22 +70,15 @@ public class PrefsManager {
     public void setGridView(boolean g) { p.edit().putBoolean("grid_view", g).apply(); }
     public boolean isShowHidden() { return p.getBoolean("show_hidden", false); }
     public boolean isShowExt() { return p.getBoolean("show_ext", true); }
-    public int getAccentIndex() { return p.getInt("accent_idx", 0); }
-    public void setAccentIndex(int idx) { p.edit().putInt("accent_idx", idx).apply(); }
-    public int getAccentColor() {
-        int[] cols = {0xFF4A89F3, 0xFF8B5CF6, 0xFF10B981, 0xFFF43F5E, 0xFFF59E0B};
-        int idx = Math.max(0, Math.min(cols.length - 1, getAccentIndex()));
-        return cols[idx];
-    }
-    public int getAccentSoftColor() {
-        int[] cols = {0xFF20293D, 0xFF292145, 0xFF14352B, 0xFF3E1C28, 0xFF3B2B14};
-        int idx = Math.max(0, Math.min(cols.length - 1, getAccentIndex()));
-        return cols[idx];
-    }
+    public int getAccentIndex() { return 0; }
+    public void setAccentIndex(int idx) { p.edit().putInt("accent_idx", 0).apply(); }
+    public int getAccentColor() { return 0xFF4D8FF5; }
+    public int getAccentSoftColor() { return 0xFF202D49; }
     public boolean isShowResumeFab() { return p.getBoolean("show_resume_fab", true); }
     public boolean isShowVideoBadges() { return p.getBoolean("show_video_badges", true); }
     public int getGridColumns() { return p.getInt("grid_cols", 2); }
     public boolean isShowRemainingTime() { return p.getBoolean("show_rem_time", true); }
+    public void setShowRemainingTime(boolean v) { p.edit().putBoolean("show_rem_time", v).apply(); }
     public boolean isShowPlayerClock() { return p.getBoolean("show_player_clock", true); }
 
     // --- Audio Output & Reliability ---
@@ -80,7 +90,7 @@ public class PrefsManager {
     public boolean isPauseOnNoisy() { return p.getBoolean("pause_on_noisy", true); }
     public boolean isPitchPreserveSpeed() { return p.getBoolean("pitch_preserve", true); }
     public float getLongPressSpeed() { return p.getFloat("long_press_speed", 2.0f); }
-    public boolean isIncludeAudioFiles() { return p.getBoolean("include_audio_files", true); }
+    public boolean isIncludeAudioFiles() { return false; }
     public boolean isAutoHwToSwFallback() { return p.getBoolean("auto_hw_sw_fallback", true); }
     public String getPreferredAudioLang() { return p.getString("pref_audio_lang", ""); }
     public void setPreferredAudioLang(String l) { p.edit().putString("pref_audio_lang", l == null ? "" : l).apply(); }
@@ -622,6 +632,12 @@ public class PrefsManager {
             }
         }
         return null;
+    }
+
+    public static long computeResumeBackstepMs(long savedMs, long durationMs) {
+        if (savedMs <= 3000L) return 0L;
+        if (durationMs > 0L && savedMs >= durationMs - 2000L) return 0L;
+        return savedMs > 5000L ? Math.max(0L, savedMs - 5000L) : savedMs;
     }
 
     public String getLastCrash() { return p.getString("last_crash", "No crashes recorded"); }

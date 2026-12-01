@@ -147,12 +147,12 @@ public class VaultActivity extends AppCompatActivity {
                 TextView t = new TextView(this);
                 t.setText(k);
                 t.setTextSize(k.equals("C") ? 15.5f : 19.5f);
-                t.setTextColor(k.equals("⌫") ? accent : k.equals("C") ? 0xFF9CA3AF : Color.WHITE);
+                t.setTextColor(k.equals("⌫") ? accent : k.equals("C") ? 0xFFA1A3AD : 0xFFF1F2F6);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 t.setGravity(Gravity.CENTER);
                 GradientDrawable gd = new GradientDrawable();
-                gd.setColor(0xFF141821);
-                gd.setStroke(UiHelper.dp(this, 1), 0xFF222938);
+                gd.setColor(0xFF171B26);
+                gd.setStroke(UiHelper.dp(this, 1), 0xFF292D3A);
                 gd.setCornerRadius(radius);
                 t.setBackground(gd);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, keyH, 1f);
@@ -282,8 +282,7 @@ public class VaultActivity extends AppCompatActivity {
                     uri = Uri.parse(item.path);
                 } else if (item.id != null) {
                     try {
-                        Uri base = item.isAudioOnly ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                        uri = ContentUris.withAppendedId(base, Long.parseLong(item.id));
+                        uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, Long.parseLong(item.id));
                     } catch (Exception ignored) {}
                 }
                 if (uri != null) {
@@ -334,7 +333,7 @@ public class VaultActivity extends AppCompatActivity {
 
         TextView tv = new TextView(this);
         tv.setText(message);
-        tv.setTextColor(0xFFE5E7EB);
+        tv.setTextColor(0xFFF1F2F6);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         row.addView(tv);
 

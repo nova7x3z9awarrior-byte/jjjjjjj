@@ -12,7 +12,7 @@
         android:layout_width="38dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:background="#3A4154" />
+        android:background="@color/nexa_border" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Playback Speed"
-            android:textColor="#F3F4F6"
+            android:textColor="@color/nexa_text_primary"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -35,7 +35,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="1.00x"
-            android:textColor="#60A5FA"
+            android:textColor="@color/nexa_blue_light"
             android:textSize="18sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -47,8 +47,8 @@
         android:layout_marginTop="10dp"
         android:max="75"
         android:progress="15"
-        android:progressTint="#3B82F6"
-        android:thumbTint="#FFFFFF" />
+        android:progressTint="@color/nexa_blue"
+        android:thumbTint="@color/nexa_text_primary" />
 
     <LinearLayout
         android:id="@+id/speedPresetsRow"
@@ -70,7 +70,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Preserve Audio Pitch (Time-Stretch)"
-            android:textColor="#D1D5DB"
+            android:textColor="@color/nexa_text_secondary"
             android:textSize="13.5sp" />
 
         <Switch
@@ -88,7 +88,7 @@
         android:background="@drawable/bg_chip_pill"
         android:gravity="center"
         android:text="Reset to 1.0x Normal"
-        android:textColor="#E5E7EB"
+        android:textColor="@color/nexa_text_primary"
         android:textSize="13.5sp"
         android:textStyle="bold" />
 </LinearLayout>

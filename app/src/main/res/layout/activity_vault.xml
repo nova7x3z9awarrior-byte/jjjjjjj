@@ -104,7 +104,7 @@
                     android:layout_marginHorizontal="6dp"
                     android:background="@drawable/bg_pin_box"
                     android:gravity="center"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/nexa_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -115,7 +115,7 @@
                     android:layout_marginHorizontal="6dp"
                     android:background="@drawable/bg_pin_box"
                     android:gravity="center"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/nexa_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -126,7 +126,7 @@
                     android:layout_marginHorizontal="6dp"
                     android:background="@drawable/bg_pin_box"
                     android:gravity="center"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/nexa_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -137,7 +137,7 @@
                     android:layout_marginHorizontal="6dp"
                     android:background="@drawable/bg_pin_box"
                     android:gravity="center"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/nexa_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
             </LinearLayout>
