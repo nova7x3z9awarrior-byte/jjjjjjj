@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -30,6 +31,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -199,7 +201,7 @@ public class MainActivity extends AppCompatActivity {
 
         recyclerView.setHasFixedSize(true);
         recyclerView.setItemViewCacheSize(24);
-        recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        recyclerView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         if (appBarLayout != null) {
             appBarLayout.addOnOffsetChangedListener((ab, offset) -> currentHeaderExpanded = (offset == 0));
         }
@@ -260,6 +262,50 @@ public class MainActivity extends AppCompatActivity {
         searchView.setOnCloseListener(() -> { closeSearch(); return true; });
         setupMultiSelect();
         fabResumePill.setOnClickListener(v -> resumeLast());
+        final int fabTouchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        fabResumePill.setOnTouchListener(new View.OnTouchListener() {
+            float downRawX, downRawY, lastRawY;
+            boolean draggingList;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = e.getRawX();
+                        downRawY = e.getRawY();
+                        lastRawY = downRawY;
+                        draggingList = false;
+                        v.setPressed(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float curY = e.getRawY();
+                        if (!draggingList && Math.abs(curY - downRawY) > fabTouchSlop) {
+                            draggingList = true;
+                            v.setPressed(false);
+                        }
+                        if (draggingList && recyclerView != null) {
+                            int dy = Math.round(lastRawY - curY);
+                            if (dy != 0) recyclerView.scrollBy(0, dy);
+                        }
+                        lastRawY = curY;
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        if (!draggingList) {
+                            float dx = Math.abs(e.getRawX() - downRawX);
+                            float dy = Math.abs(e.getRawY() - downRawY);
+                            if (dx <= fabTouchSlop && dy <= fabTouchSlop) {
+                                v.performClick();
+                            }
+                        }
+                        draggingList = false;
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        draggingList = false;
+                        return true;
+                }
+                return false;
+            }
+        });
         findViewById(R.id.navVideoTab).setOnClickListener(v -> {
             if (navMode != 0) {
                 navMode = 0;
@@ -395,64 +441,84 @@ public class MainActivity extends AppCompatActivity {
         final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         final float maxPullPx = UiHelper.dp(this, 108);
         final float triggerPx = UiHelper.dp(this, 62);
-        recyclerView.setOnTouchListener((v, e) -> {
-            if (scanRunning || navMode != 0) {
-                pullingDown = false;
-                pullTriggered = false;
-                return false;
-            }
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                pullStartX = e.getX();
-                pullStartY = e.getY();
-                pullingDown = false;
-                pullTriggered = false;
-                return false;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                float dy = e.getY() - pullStartY;
-                float dx = Math.abs(e.getX() - pullStartX);
-                if (!pullingDown) {
-                    if (currentHeaderExpanded && !recyclerView.canScrollVertically(-1)
-                            && dy > touchSlop && dy > dx * 1.25f) {
+        recyclerView.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            boolean hasDown = false;
+            @Override public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+                if (scanRunning || navMode != 0) {
+                    hasDown = false;
+                    pullingDown = false;
+                    pullTriggered = false;
+                    return false;
+                }
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    pullStartX = e.getX();
+                    pullStartY = e.getY();
+                    hasDown = true;
+                    pullingDown = false;
+                    pullTriggered = false;
+                    return false;
+                }
+                if (action == MotionEvent.ACTION_MOVE && hasDown && !pullingDown) {
+                    float dy = e.getY() - pullStartY;
+                    float dx = Math.abs(e.getX() - pullStartX);
+                    if (currentHeaderExpanded && !rv.canScrollVertically(-1)
+                            && dy > touchSlop * 1.5f && dy > dx * 1.35f) {
                         pullingDown = true;
                         pullStartY = e.getY();
                         if (pullRefreshHeader != null) {
                             pullRefreshHeader.setVisibility(View.VISIBLE);
                             pullRefreshSpinner.setVisibility(View.GONE);
                         }
-                    } else {
-                        return false;
+                        return true;
                     }
                 }
-                float pulled = Math.max(0f, Math.min(maxPullPx, (e.getY() - pullStartY) * 0.45f));
-                recyclerView.setTranslationY(pulled);
-                pullTriggered = pulled >= triggerPx;
-                if (pullRefreshHeader != null) {
-                    pullRefreshHeader.setAlpha(Math.min(1f, pulled / Math.max(1f, triggerPx)));
-                    tvPullRefresh.setText(pullTriggered ? "Release to refresh" : "Pull to refresh");
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    hasDown = false;
                 }
-                return true;
+                return false;
             }
-            if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullingDown) {
-                pullingDown = false;
-                if (action == MotionEvent.ACTION_UP && pullTriggered) {
-                    pullTriggered = false;
+
+            @Override public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_MOVE && pullingDown) {
+                    float pulled = Math.max(0f, Math.min(maxPullPx, (e.getY() - pullStartY) * 0.45f));
+                    rv.setTranslationY(pulled);
+                    pullTriggered = pulled >= triggerPx;
                     if (pullRefreshHeader != null) {
-                        pullRefreshHeader.setVisibility(View.VISIBLE);
-                        pullRefreshHeader.setAlpha(1f);
-                        pullRefreshSpinner.setVisibility(View.VISIBLE);
-                        tvPullRefresh.setText("Refreshing library...");
+                        pullRefreshHeader.setAlpha(Math.min(1f, pulled / Math.max(1f, triggerPx)));
+                        tvPullRefresh.setText(pullTriggered ? "Release to refresh" : "Pull to refresh");
                     }
-                    recyclerView.animate().translationY(UiHelper.dp(this, 52)).setDuration(140).start();
-                    loadVideos(false);
-                } else {
-                    pullTriggered = false;
-                    resetPullRefreshVisuals();
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullingDown) {
+                    hasDown = false;
+                    pullingDown = false;
+                    if (action == MotionEvent.ACTION_UP && pullTriggered) {
+                        pullTriggered = false;
+                        if (pullRefreshHeader != null) {
+                            pullRefreshHeader.setVisibility(View.VISIBLE);
+                            pullRefreshHeader.setAlpha(1f);
+                            pullRefreshSpinner.setVisibility(View.VISIBLE);
+                            tvPullRefresh.setText("Refreshing library...");
+                        }
+                        rv.animate().translationY(UiHelper.dp(MainActivity.this, 52)).setDuration(140).start();
+                        loadVideos(false);
+                    } else {
+                        pullTriggered = false;
+                        resetPullRefreshVisuals();
+                    }
                 }
-                return true;
             }
-            return false;
+
+            @Override public void onRequestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+                if (disallowIntercept) {
+                    hasDown = false;
+                    if (pullingDown) {
+                        pullingDown = false;
+                        pullTriggered = false;
+                        resetPullRefreshVisuals();
+                    }
+                }
+            }
         });
     }
 
@@ -534,32 +600,64 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showTopMoreMenu(View v) {
-        PopupMenu pm = UiHelper.popupMenu(this, v);
+        int cardW = UiHelper.dp(this, 192);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_popup_dark);
+        card.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6));
+        card.setElevation(UiHelper.dp(this, 8));
+
+        PopupWindow popup = new PopupWindow(card, cardW, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(UiHelper.dp(this, 8));
+
         if (navMode == 0 && (openFolder != null || category > 1)) {
-            pm.getMenu().add(0, 4, 0, "Search");
+            addCompactPopupMenuRow(card, popup, R.drawable.ic_search, "Search", this::toggleSearch);
         }
         if (navMode == 0) {
-            pm.getMenu().add(0, 1, 1, "Select items");
-            pm.getMenu().add(0, 2, 2, "Add folder (SAF / SD Card)");
-            pm.getMenu().add(0, 5, 3, "Rescan device media");
-        }
-        pm.getMenu().add(0, 3, 4, "Settings");
-        pm.setOnMenuItemClickListener(m -> {
-            if (m.getItemId() == 4) {
-                toggleSearch();
-            } else if (m.getItemId() == 1) {
+            addCompactPopupMenuRow(card, popup, R.drawable.ic_check_circle, "Select items", () -> {
                 if (openFolder == null && category == 0) { category = 1; renderLocal(); }
                 if (!filteredVideos.isEmpty()) { selectedPaths.add(filteredVideos.get(0).path); updateBatchBar(); }
-            } else if (m.getItemId() == 2) {
-                safFolderPickerLauncher.launch(null);
-            } else if (m.getItemId() == 5) {
-                loadVideos(false);
-            } else if (m.getItemId() == 3) {
-                startActivity(new Intent(this, SettingsActivity.class));
-            }
-            return true;
+            });
+            addCompactPopupMenuRow(card, popup, R.drawable.ic_folder_add, "Add folder", () -> safFolderPickerLauncher.launch(null));
+        }
+        addCompactPopupMenuRow(card, popup, R.drawable.ic_settings, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class)));
+
+        int xOff = v.getWidth() - cardW;
+        popup.showAsDropDown(v, xOff, UiHelper.dp(this, 4));
+    }
+
+    private void addCompactPopupMenuRow(LinearLayout parent, PopupWindow popup, int iconRes, String title, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiHelper.dp(this, 40));
+        row.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
+        TypedValue outValue = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+            row.setBackgroundResource(outValue.resourceId);
+        }
+
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(iconRes);
+        iv.setImageTintList(ColorStateList.valueOf(0xFFD4D8E2));
+        iv.setContentDescription(null);
+        row.addView(iv, new LinearLayout.LayoutParams(UiHelper.dp(this, 18), UiHelper.dp(this, 18)));
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(0xFFF1F3F7);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.setMarginStart(UiHelper.dp(this, 10));
+        row.addView(tv, tp);
+
+        row.setOnClickListener(clicked -> {
+            popup.dismiss();
+            if (action != null) action.run();
         });
-        pm.show();
+        parent.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void openPlaylistPicker() {
@@ -1268,7 +1366,7 @@ public class MainActivity extends AppCompatActivity {
         View v = getLayoutInflater().inflate(R.layout.sheet_actions, null);
         bs.setContentView(v);
         UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(v.findViewById(R.id.actionsScrollView), 0.65f);
+        UiHelper.capScrollHeight(v.findViewById(R.id.actionsScrollView), 0.55f);
         ((TextView) v.findViewById(R.id.tvSheetTitle)).setText(f.name);
         v.findViewById(R.id.btnSheetInfo).setOnClickListener(i -> {
             long sz = folderSumSize(f);

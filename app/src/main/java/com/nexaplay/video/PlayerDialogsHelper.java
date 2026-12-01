@@ -73,8 +73,8 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         View root = act.getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.46f);
+        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.36f);
 
         TextView tvTitle = root.findViewById(R.id.tvDialogTitle);
         tvTitle.setText(isAudio ? "Audio Tracks" : "Subtitles");
@@ -111,26 +111,26 @@ final class PlayerDialogsHelper {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(UiHelper.dp(act, 48));
-            row.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 10), UiHelper.dp(act, 14), UiHelper.dp(act, 10));
+            row.setMinimumHeight(UiHelper.dp(act, 40));
+            row.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 7), UiHelper.dp(act, 12), UiHelper.dp(act, 7));
             if (selected) {
                 GradientDrawable selBg = new GradientDrawable();
-                selBg.setColor(0xFF202D49);
+                selBg.setColor(0xFF1E2942);
                 selBg.setStroke(UiHelper.dp(act, 1), accent);
-                selBg.setCornerRadius(UiHelper.dp(act, 12));
+                selBg.setCornerRadius(UiHelper.dp(act, 10));
                 row.setBackground(selBg);
             } else {
                 row.setBackgroundResource(R.drawable.bg_card_dark);
             }
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4));
+            rlp.setMargins(0, UiHelper.dp(act, 3), 0, UiHelper.dp(act, 3));
             row.setLayoutParams(rlp);
 
             TextView tvName = new TextView(act);
             tvName.setText(nm);
-            tvName.setTextColor(selected ? 0xFFF1F2F6 : 0xFFA1A3AD);
-            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            tvName.setTextColor(selected ? 0xFFF1F3F7 : 0xFF8E94A3);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tvName.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             row.addView(tvName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -138,7 +138,7 @@ final class PlayerDialogsHelper {
                 TextView tvActive = new TextView(act);
                 tvActive.setText("ACTIVE");
                 tvActive.setTextColor(0xFF65A3FF);
-                tvActive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                tvActive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
                 tvActive.setTypeface(Typeface.DEFAULT_BOLD);
                 row.addView(tvActive);
             }
@@ -158,9 +158,9 @@ final class PlayerDialogsHelper {
         if (tracks.length == 0) {
             TextView empty = new TextView(act);
             empty.setText(isAudio ? "No audio tracks available" : "No subtitles found");
-            empty.setTextColor(0xFFA1A3AD);
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            int p = UiHelper.dp(act, 12);
+            empty.setTextColor(0xFF8E94A3);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            int p = UiHelper.dp(act, 10);
             empty.setPadding(p, p, p, p);
             list.addView(empty);
         }
@@ -217,7 +217,8 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         View root = act.getLayoutInflater().inflate(R.layout.sheet_aspect_ratio, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.aspectScrollView), 0.44f);
 
         TextView tvSummary = root.findViewById(R.id.tvAspectSummary);
         LinearLayout row1 = root.findViewById(R.id.aspectGridRow1);
@@ -237,14 +238,14 @@ final class PlayerDialogsHelper {
                 TextView btn = presetButtons.get(i);
                 if (active) {
                     GradientDrawable gd = new GradientDrawable();
-                    gd.setColor(0xFF202D49);
+                    gd.setColor(0xFF1E2942);
                     gd.setStroke(UiHelper.dp(act, 1.5f), accent);
-                    gd.setCornerRadius(UiHelper.dp(act, 12));
+                    gd.setCornerRadius(UiHelper.dp(act, 10));
                     btn.setBackground(gd);
                     btn.setTextColor(0xFF65A3FF);
                 } else {
                     btn.setBackgroundResource(R.drawable.bg_card_dark);
-                    btn.setTextColor(0xFFF1F2F6);
+                    btn.setTextColor(0xFFF1F3F7);
                 }
             }
         };
@@ -253,12 +254,12 @@ final class PlayerDialogsHelper {
             final int idx = i;
             TextView btn = new TextView(act);
             btn.setText(names[i].replace(" (Fill)", "").replace(" Cinema", ""));
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
             btn.setGravity(Gravity.CENTER);
             btn.setSingleLine(true);
-            btn.setMinimumHeight(UiHelper.dp(act, 42));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 42), 1f);
+            btn.setMinimumHeight(UiHelper.dp(act, 36));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
             int m = UiHelper.dp(act, 3);
             lp.setMargins(m, 0, m, 0);
             btn.setOnClickListener(v -> {
@@ -314,8 +315,8 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         View root = act.getLayoutInflater().inflate(R.layout.sheet_equalizer, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.eqScroll), 0.56f);
+        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.eqScroll), 0.42f);
 
         int accent = prefs.getAccentColor();
         int accentSoft = prefs.getAccentSoftColor();
@@ -331,8 +332,8 @@ final class PlayerDialogsHelper {
 
         Switch swEnabled = root.findViewById(R.id.swEqEnabled);
         swEnabled.setChecked(curPreset[0] != 0);
-        swEnabled.setThumbTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accent : 0xFFA1A3AD));
-        swEnabled.setTrackTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accentSoft : 0xFF292D3A));
+        swEnabled.setThumbTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accent : 0xFF8E94A3));
+        swEnabled.setTrackTintList(ColorStateList.valueOf(curPreset[0] != 0 ? accentSoft : 0xFF2A2E3B));
 
         LinearLayout container = root.findViewById(R.id.eqBandsContainer);
         ArrayList<SeekBar> bandBars = new ArrayList<>();
@@ -556,26 +557,26 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         LinearLayout root = createSheetRoot(act, "Picture, Rotation & Deinterlace");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.58f);
+        scroll.setMaxHeightFraction(0.44f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
         TextView notice = new TextView(act);
         notice.setText("Rotation works instantaneously in HW mode. Non-default color/deinterlace filters switch to Software processing on apply.");
-        notice.setTextColor(0xFFA1A3AD);
-        notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        notice.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 10));
+        notice.setTextColor(0xFF8E94A3);
+        notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        notice.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 8));
         body.addView(notice);
 
         // Rotation row
         LinearLayout rotRow = new LinearLayout(act);
         rotRow.setOrientation(LinearLayout.HORIZONTAL);
-        rotRow.setPadding(0, 0, 0, UiHelper.dp(act, 10));
+        rotRow.setPadding(0, 0, 0, UiHelper.dp(act, 8));
         int curRot = host.getVideoRotationDeg();
         int[] rots = {0, 90, 180, 270};
         for (int deg : rots) {
             TextView chip = makeChip(act, deg + "°", curRot == deg, accent);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
             lp.setMargins(UiHelper.dp(act, 3), 0, UiHelper.dp(act, 3), 0);
             chip.setOnClickListener(v -> {
                 host.onVideoRotationChanged(deg);
@@ -602,9 +603,9 @@ final class PlayerDialogsHelper {
         // Deinterlace selector
         TextView deintLbl = new TextView(act);
         deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
-        deintLbl.setTextColor(0xFFF1F2F6);
-        deintLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        deintLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 6));
+        deintLbl.setTextColor(0xFFF1F3F7);
+        deintLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        deintLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
         deintLbl.setOnClickListener(v -> {
             deint[0] = (deint[0] + 1) % 3;
             deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
@@ -613,7 +614,7 @@ final class PlayerDialogsHelper {
 
         LinearLayout btnRow = new LinearLayout(act);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setPadding(0, UiHelper.dp(act, 10), 0, 0);
+        btnRow.setPadding(0, UiHelper.dp(act, 8), 0, 0);
 
         TextView btnReset = makeChip(act, "Reset", false, accent);
         btnReset.setOnClickListener(v -> {
@@ -622,7 +623,7 @@ final class PlayerDialogsHelper {
             bs.dismiss();
             host.onVideoFilterChanged();
         });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 44), 1f);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
         rlp.setMarginEnd(UiHelper.dp(act, 8));
         btnRow.addView(btnReset, rlp);
 
@@ -632,13 +633,13 @@ final class PlayerDialogsHelper {
             bs.dismiss();
             host.onVideoFilterChanged();
         });
-        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 44), 1.5f));
+        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.5f));
         body.addView(btnRow);
 
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));
         bs.show();
     }
@@ -691,7 +692,7 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         LinearLayout root = createSheetRoot(act, "Subtitle Appearance");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.60f);
+        scroll.setMaxHeightFraction(0.45f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
@@ -745,8 +746,8 @@ final class PlayerDialogsHelper {
         body.addView(cbShadow);
 
         TextView btnApply = makeChip(act, "Apply Subtitle Style", true, accent);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 44));
-        alp.topMargin = UiHelper.dp(act, 10);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 38));
+        alp.topMargin = UiHelper.dp(act, 8);
         btnApply.setOnClickListener(v -> {
             bs.dismiss();
             if (dirty[0]) host.onSubtitleStyleChanged();
@@ -756,7 +757,7 @@ final class PlayerDialogsHelper {
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));
         bs.show();
     }
@@ -771,7 +772,7 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         LinearLayout root = createSheetRoot(act, "Bookmarks & Chapters");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.58f);
+        scroll.setMaxHeightFraction(0.42f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
@@ -883,7 +884,7 @@ final class PlayerDialogsHelper {
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));
         bs.show();
     }
@@ -898,10 +899,10 @@ final class PlayerDialogsHelper {
         String[] actNames = {"Pause Playback & Keep Player Open", "Pause & Close Player"};
         TextView actionRow = new TextView(act);
         actionRow.setText("When timer expires: " + actNames[prefs.getSleepTimerAction()]);
-        actionRow.setTextColor(accent);
-        actionRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        actionRow.setTextColor(0xFF65A3FF);
+        actionRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         actionRow.setTypeface(Typeface.DEFAULT_BOLD);
-        actionRow.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 12));
+        actionRow.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 8));
         actionRow.setOnClickListener(v -> {
             int next = (prefs.getSleepTimerAction() + 1) % 2;
             prefs.setSleepTimerAction(next);
@@ -909,16 +910,21 @@ final class PlayerDialogsHelper {
         });
         root.addView(actionRow);
 
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        scroll.setMaxHeightFraction(0.38f);
+        LinearLayout listBody = new LinearLayout(act);
+        listBody.setOrientation(LinearLayout.VERTICAL);
+
         String[] opts = {"Off", "15 Minutes", "30 Minutes", "60 Minutes", "End of Current Video", "End of Queue", "Custom Minutes..."};
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
             TextView row = new TextView(act);
             row.setText(opts[i]);
-            row.setTextColor(0xFFF1F2F6);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            row.setMinimumHeight(UiHelper.dp(act, 46));
+            row.setTextColor(0xFFF1F3F7);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            row.setMinimumHeight(UiHelper.dp(act, 38));
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(UiHelper.dp(act, 8), UiHelper.dp(act, 8), UiHelper.dp(act, 8), UiHelper.dp(act, 8));
+            row.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
             row.setOnClickListener(v -> {
                 bs.dismiss();
                 if (idx == 0) {
@@ -952,11 +958,13 @@ final class PlayerDialogsHelper {
                             .setNegativeButton("Cancel", null));
                 }
             });
-            root.addView(row);
+            listBody.addView(row);
         }
 
+        scroll.addView(listBody);
+        root.addView(scroll);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));
         bs.show();
     }
@@ -974,20 +982,20 @@ final class PlayerDialogsHelper {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.bg_sheet_dark);
-        root.setPadding(UiHelper.dp(act, 18), UiHelper.dp(act, 12), UiHelper.dp(act, 18), UiHelper.dp(act, 18));
+        root.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 10), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
 
         View handle = new View(act);
-        handle.setBackgroundColor(0xFF292D3A);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(act, 38), UiHelper.dp(act, 4));
+        handle.setBackgroundColor(0xFF2A2E3B);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(act, 34), UiHelper.dp(act, 3.5f));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(handle, hlp);
 
         TextView tvTitle = new TextView(act);
         tvTitle.setText(title);
-        tvTitle.setTextColor(0xFFF1F2F6);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        tvTitle.setTextColor(0xFFF1F3F7);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, UiHelper.dp(act, 12), 0, UiHelper.dp(act, 8));
+        tvTitle.setPadding(0, UiHelper.dp(act, 8), 0, UiHelper.dp(act, 6));
         root.addView(tvTitle);
         return root;
     }
@@ -995,8 +1003,8 @@ final class PlayerDialogsHelper {
     private static TextView makeChip(PlayerActivity act, String text, boolean active, int accent) {
         TextView tv = new TextView(act);
         tv.setText(text);
-        tv.setTextColor(0xFFF1F2F6);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTextColor(0xFFF1F3F7);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setGravity(Gravity.CENTER);
         if (active) {
@@ -1013,11 +1021,11 @@ final class PlayerDialogsHelper {
     private static CheckBox makeCheck(PlayerActivity act, String label, boolean checked, int accent, java.util.function.Consumer<Boolean> onToggle) {
         CheckBox cb = new CheckBox(act);
         cb.setText(label);
-        cb.setTextColor(0xFFF1F2F6);
-        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        cb.setTextColor(0xFFF1F3F7);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         cb.setChecked(checked);
         cb.setButtonTintList(ColorStateList.valueOf(accent));
-        cb.setMinimumHeight(UiHelper.dp(act, 44));
+        cb.setMinimumHeight(UiHelper.dp(act, 38));
         cb.setOnCheckedChangeListener((b, chk) -> onToggle.accept(chk));
         return cb;
     }
@@ -1027,9 +1035,9 @@ final class PlayerDialogsHelper {
             int[] vals, int curVal, int accent, java.util.function.IntConsumer onPick) {
         TextView tv = new TextView(act);
         tv.setText(title);
-        tv.setTextColor(0xFFA1A3AD);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tv.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        tv.setTextColor(0xFF8E94A3);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tv.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
         parent.addView(tv);
 
         LinearLayout row = new LinearLayout(act);
@@ -1039,14 +1047,14 @@ final class PlayerDialogsHelper {
             final int idx = i;
             boolean sel = vals[i] == curVal;
             TextView c = makeChip(act, labels[i], sel, accent);
-            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             chips[i] = c;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
             lp.setMargins(UiHelper.dp(act, 2), 0, UiHelper.dp(act, 2), 0);
             c.setOnClickListener(v -> {
                 for (int j = 0; j < chips.length; j++) {
                     boolean active = j == idx;
-                    chips[j].setTextColor(0xFFF1F2F6);
+                    chips[j].setTextColor(0xFFF1F3F7);
                     if (active) {
                         GradientDrawable gd = new GradientDrawable();
                         gd.setColor(accent);

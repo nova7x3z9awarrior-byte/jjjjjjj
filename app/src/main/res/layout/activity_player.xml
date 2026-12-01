@@ -186,10 +186,45 @@
             android:visibility="gone" />
     </RelativeLayout>
 
+    <LinearLayout
+        android:id="@+id/btnStartOver"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="22dp"
+        android:background="@drawable/bg_start_over_pill"
+        android:clickable="true"
+        android:elevation="7dp"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="13dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/nexa_blue" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:text="Start over"
+            android:textColor="@color/nexa_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <RelativeLayout
         android:id="@+id/controlsOverlay"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:visibility="gone">
 
         <View
             android:layout_width="match_parent"
@@ -320,8 +355,10 @@
             android:paddingBottom="@dimen/player_bottom_controls_padding_bottom">
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:id="@+id/bottomActionRow"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="end"
                 android:gravity="center_vertical|end"
                 android:orientation="horizontal"
                 android:paddingEnd="4dp">
@@ -448,19 +485,20 @@
             android:background="@drawable/bg_play_panel"
             android:elevation="6dp"
             android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingHorizontal="4dp">
+            android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/btnLockScreen"
-                android:layout_width="@dimen/player_panel_btn_width"
+                android:layout_width="@dimen/player_panel_edge_width"
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_lock_screen"
                 android:padding="14dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_unlock" />
 
             <View
+                android:id="@+id/panelDividerLeft"
                 android:layout_width="1dp"
                 android:layout_height="match_parent"
                 android:background="#26FFFFFF" />
@@ -471,7 +509,8 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_seek_back_10"
-                android:padding="13dp"
+                android:padding="15dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_seek_back" />
 
             <ImageView
@@ -480,7 +519,8 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_prev_video"
-                android:padding="14dp"
+                android:padding="15dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_prev" />
 
             <ImageView
@@ -489,7 +529,8 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_play_pause"
-                android:padding="12dp"
+                android:padding="13dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_pause" />
 
             <ImageView
@@ -498,7 +539,8 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_next_video"
-                android:padding="14dp"
+                android:padding="15dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_next" />
 
             <ImageView
@@ -507,21 +549,24 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_seek_forward_10"
-                android:padding="13dp"
+                android:padding="15dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_seek_forward" />
 
             <View
+                android:id="@+id/panelDividerRight"
                 android:layout_width="1dp"
                 android:layout_height="match_parent"
                 android:background="#26FFFFFF" />
 
             <ImageView
                 android:id="@+id/btnFullscreen"
-                android:layout_width="@dimen/player_panel_btn_width"
+                android:layout_width="@dimen/player_panel_edge_width"
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_fit_screen"
                 android:padding="14dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_fit_screen" />
         </LinearLayout>
     </RelativeLayout>

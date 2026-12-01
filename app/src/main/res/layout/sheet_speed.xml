@@ -4,20 +4,20 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet_dark"
     android:orientation="vertical"
-    android:paddingHorizontal="20dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="20dp">
+    android:paddingHorizontal="16dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="14dp">
 
     <View
-        android:layout_width="38dp"
-        android:layout_height="4dp"
+        android:layout_width="34dp"
+        android:layout_height="3.5dp"
         android:layout_gravity="center_horizontal"
         android:background="@color/nexa_border" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -27,7 +27,7 @@
             android:layout_weight="1"
             android:text="Playback Speed"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="17sp"
+            android:textSize="15.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -36,15 +36,15 @@
             android:layout_height="wrap_content"
             android:text="1.00x"
             android:textColor="@color/nexa_blue_light"
-            android:textSize="18sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <SeekBar
         android:id="@+id/speedSeekBar"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginTop="10dp"
+        android:layout_height="32dp"
+        android:layout_marginTop="6dp"
         android:max="75"
         android:progress="15"
         android:progressTint="@color/nexa_blue"
@@ -54,24 +54,24 @@
         android:id="@+id/speedPresetsRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="10dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="4dp">
+        android:paddingHorizontal="2dp">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Preserve Audio Pitch (Time-Stretch)"
+            android:text="Preserve Audio Pitch"
             android:textColor="@color/nexa_text_secondary"
-            android:textSize="13.5sp" />
+            android:textSize="12.5sp" />
 
         <Switch
             android:id="@+id/swSpeedPitch"
@@ -83,12 +83,12 @@
     <TextView
         android:id="@+id/btnSpeedReset"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_chip_pill"
         android:gravity="center"
         android:text="Reset to 1.0x Normal"
         android:textColor="@color/nexa_text_primary"
-        android:textSize="13.5sp"
+        android:textSize="12.5sp"
         android:textStyle="bold" />
 </LinearLayout>

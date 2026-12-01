@@ -94,21 +94,24 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
 
     private RelativeLayout controlsOverlay, lockOverlay;
     private LinearLayout topArea, topHudPill, seekHudContainer, topRightActions;
-    private View nightOverlay;
+    private LinearLayout btnStartOver, bottomControls, bottomActionRow, centerPlaybackPanel;
+    private View nightOverlay, panelDividerLeft, panelDividerRight;
     private TextView tvTitle, tvCurrentTime, tvRemainingTime, tvGestureHud, tvFastBadge, tvAbBadge;
     private TextView tvTopHudPercent, tvSeekTarget, tvSeekDelta, tvLeftSeekHud, tvRightSeekHud;
     private ImageView btnPlayPause, btnLockScreen, btnUnlock, ivTopHudIcon, btnBgPlay, btnMute;
+    private ImageView btnSeekBack10, btnPrevVideo, btnNextVideo, btnSeekForward10, btnFullscreen;
     private SeekBar seekBar;
 
     private boolean isLocked = false, kidsLock = false, isBgPlay = false, isNightMode = false, isMirrored = false;
     private boolean isMuted = false, isDraggingSeek = false, isSwipeSeeking = false, isLongPressing = false, pendingResumeApplied = false;
     private boolean sleepAtEnd = false, sleepAtQueueEnd = false, launchedFromResume = false;
     private boolean isModalOpen = false, hasStartedPlayback = false, volumeRampDone = false, surfacesCreated = false;
-    private boolean audioTrackWarmedUp = false, voutReceived = false, fallbackAttempted = false, autoLangApplied = false;
-    private int modalToken = 0, seekAudioToken = 0, lastTopInset = 0;
+    private boolean mediaPlayingEventReceived = false, resumeSeekPending = false, startOverAvailable = false;
+    private boolean voutReceived = false, fallbackAttempted = false, autoLangApplied = false;
+    private int modalToken = 0, seekAudioToken = 0, lastTopInset = 0, lastBottomInset = 0, lastLeftInset = 0, lastRightInset = 0;
     private long pendingResumeMs = 0, abPointA = -1, abPointB = -1, audioDelayMs = 0, subDelayMs = 0, totalLen = 0;
     private long lastSwitchAtMs = 0, dblTapAccumMs = 0, dblTapExpireAt = 0;
-    private int dblTapDir = 0, playbackSeq = 0, audioSessionId = 0;
+    private int dblTapDir = 0, playbackSeq = 0;
     private int decoderMode = 0, activeDecoder = 0, repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0, videoRotationDeg = 0;
     private float zoomScale = 1.0f, currentSpeed = 1.0f;
     private File tempVaultFile = null, tempSubFile = null, tempIntentVideoFile = null;
@@ -160,9 +163,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             btnUnlock.setVisibility(View.GONE);
         }
     };
+    private final Runnable hideStartOverRun = () -> hideStartOverPill(true);
     private final Runnable hideRun = () -> {
         if (!isFinishing() && !isDestroyed() && !isModalOpen && controlsOverlay != null && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
             controlsOverlay.setVisibility(View.GONE);
+            updateStartOverPosition(true);
             hideSystemUI();
         }
     };
@@ -238,7 +243,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         btnUnlock = findViewById(R.id.btnUnlock);
         btnBgPlay = findViewById(R.id.btnBgPlay);
         btnMute = findViewById(R.id.btnMute);
+        btnStartOver = findViewById(R.id.btnStartOver);
+        bottomControls = findViewById(R.id.bottomControls);
+        bottomActionRow = findViewById(R.id.bottomActionRow);
+        centerPlaybackPanel = findViewById(R.id.centerPlaybackPanel);
+        panelDividerLeft = findViewById(R.id.panelDividerLeft);
+        panelDividerRight = findViewById(R.id.panelDividerRight);
+        btnSeekBack10 = findViewById(R.id.btnSeekBack10);
+        btnPrevVideo = findViewById(R.id.btnPrevVideo);
+        btnNextVideo = findViewById(R.id.btnNextVideo);
+        btnSeekForward10 = findViewById(R.id.btnSeekForward10);
+        btnFullscreen = findViewById(R.id.btnFullscreen);
         seekBar = findViewById(R.id.seekBar);
+        if (btnStartOver != null) {
+            btnStartOver.bringToFront();
+        }
 
         int ac = prefs.getAccentColor();
         tvFastBadge.setTextColor(0xFF65A3FF);
@@ -257,9 +276,18 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         ViewCompat.setOnApplyWindowInsetsListener(controlsOverlay, (v, insets) -> {
             Insets sys = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             lastTopInset = sys.top;
+            lastBottomInset = sys.bottom;
+            lastLeftInset = sys.left;
+            lastRightInset = sys.right;
             v.setPadding(sys.left, 0, sys.right, sys.bottom);
             if (lockOverlay != null) {
                 lockOverlay.setPadding(sys.left, 0, sys.right, sys.bottom);
+            }
+            if (btnStartOver != null && btnStartOver.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams slp = (RelativeLayout.LayoutParams) btnStartOver.getLayoutParams();
+                slp.setMarginStart(sys.left + UiHelper.dp(this, 16));
+                slp.bottomMargin = sys.bottom + UiHelper.dp(this, 22);
+                btnStartOver.setLayoutParams(slp);
             }
             if (topArea != null) {
                 topArea.setPadding(0, Math.max(UiHelper.dp(this, 6), sys.top), 0, 0);
@@ -273,11 +301,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 }
             }
             applyOrientationHudLayout();
+            applyResponsivePlayerPanelLayout();
             return insets;
         });
-        showSystemBars();
+        hideControlsImmediately();
 
-        initAudioSessionAndWarmup();
         handleLaunchIntent(getIntent());
 
         if (!createVlcEngine()) {
@@ -290,6 +318,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         updateBgPlayTint();
         setupButtons();
         applyOrientationHudLayout();
+        applyResponsivePlayerPanelLayout();
         setupGestures();
 
         if (prefs.isAudioFocus()) {
@@ -306,63 +335,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         }
 
         if (isLocked) {
-            controlsOverlay.setVisibility(View.GONE);
-            hideSystemUI();
+            hideControlsImmediately();
+            hideStartOverPill(false);
             showUnlockBtnTemporarily();
         }
 
         playCurrentIndex();
-    }
-
-    private void initAudioSessionAndWarmup() {
-        audioSessionId = 0;
-        if (prefs.getAudioOutputMode() != 1 && !audioTrackWarmedUp) {
-            audioTrackWarmedUp = true;
-            playerBgExec.execute(() -> warmUpAudioTrackSilent(0));
-        }
-    }
-
-    /**
-     * Eliminates the hardware DSP / AudioTrack initialization click ("thak") on Android devices
-     * by pre-warming the audio pipeline cleanly with silent PCM without colliding session IDs.
-     */
-    private static void warmUpAudioTrackSilent(int sessionId) {
-        AudioTrack track = null;
-        try {
-            int sampleRate = 48000;
-            int minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            int bufSize = Math.max(minBuf, sampleRate * 4 / 10);
-            AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .build();
-            AudioFormat fmt = new AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build();
-            AudioTrack.Builder tb = new AudioTrack.Builder()
-                    .setAudioAttributes(attrs)
-                    .setAudioFormat(fmt)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(bufSize);
-            if (sessionId > 0) tb.setSessionId(sessionId);
-            track = tb.build();
-            if (track.getState() == AudioTrack.STATE_INITIALIZED) {
-                byte[] silence = new byte[Math.min(bufSize, 19200)];
-                track.setVolume(0f);
-                track.play();
-                track.write(silence, 0, silence.length);
-                track.flush();
-                track.stop();
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (track != null) {
-                try { track.release(); } catch (Exception ignored) {}
-            }
-        }
     }
 
     private ArrayList<String> buildLibVlcOptions() {
@@ -658,31 +636,33 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         }
     }
 
-    private void rampVolumeIn(final int seq) {
+    private void rampVolumeIn(final int seq, final long holdSilentMs) {
         volumeRampHandler.removeCallbacksAndMessages(null);
         if (mMediaPlayer == null || isMuted || isDraggingSeek || isSwipeSeeking) {
             if (mMediaPlayer != null) mMediaPlayer.setVolume(0);
             return;
         }
+        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
         final int target = volumeBoost;
+        final long settle = Math.max(120L, holdSilentMs);
         if (!prefs.isStartupFadeEnabled()) {
             volumeRampHandler.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                     mMediaPlayer.setVolume(target);
                 }
-            }, 95L);
+            }, settle);
             return;
         }
-        // Hold silent past initial audio frame decode (95ms), then smooth S-curve ramp up to target
-        final float[] curve = {0.02f, 0.06f, 0.13f, 0.23f, 0.36f, 0.51f, 0.67f, 0.82f, 0.93f, 1.0f};
-        final int[] delays = {95, 115, 136, 158, 180, 203, 226, 250, 274, 300};
+        // Hold silent past initial audio frame decode & AudioTrack stabilization, then smooth S-curve fade-in
+        final float[] curve = {0.01f, 0.03f, 0.08f, 0.16f, 0.27f, 0.41f, 0.57f, 0.74f, 0.89f, 1.0f};
+        final int[] offsets = {0, 26, 54, 84, 116, 150, 186, 224, 264, 305};
         for (int i = 0; i < curve.length; i++) {
             final int v = Math.round(target * curve[i]);
             volumeRampHandler.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                     mMediaPlayer.setVolume(v);
                 }
-            }, delays[i]);
+            }, settle + offsets[i]);
         }
     }
 
@@ -790,9 +770,164 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         }
     }
 
+    private void applyResponsivePlayerPanelLayout() {
+        if (centerPlaybackPanel == null) return;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int availW = Math.max(UiHelper.dp(this, 260), screenW - lastLeftInset - lastRightInset);
+        boolean isPortrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT || screenH > screenW;
+
+        int panelW;
+        int panelH;
+        if (isPortrait) {
+            panelW = Math.max(UiHelper.dp(this, 280), Math.min(availW - UiHelper.dp(this, 24), Math.round(availW * 0.92f)));
+            panelH = Math.max(UiHelper.dp(this, 50), Math.min(UiHelper.dp(this, 60), Math.round(panelW * 0.145f)));
+        } else {
+            // Reference 810x96 px at 1536 px screen width (52.73% width, 96/810 aspect ratio), comfortably thick
+            panelW = Math.max(UiHelper.dp(this, 340), Math.min(UiHelper.dp(this, 560), Math.round(availW * (810f / 1536f))));
+            panelH = Math.max(UiHelper.dp(this, 52), Math.min(UiHelper.dp(this, 66), Math.round(panelW * (96f / 810f))));
+        }
+
+        int edgeW = Math.max(UiHelper.dp(this, 38), Math.round(panelW * (90f / 810f)));
+        int divW = UiHelper.dp(this, 1);
+        int centerAvail = Math.max(UiHelper.dp(this, 180), panelW - (edgeW * 2) - (divW * 2));
+        int slotW = centerAvail / 5;
+        int playW = centerAvail - (slotW * 4);
+
+        ViewGroup.LayoutParams panelLp = centerPlaybackPanel.getLayoutParams();
+        if (panelLp != null) {
+            panelLp.width = panelW;
+            panelLp.height = panelH;
+            centerPlaybackPanel.setLayoutParams(panelLp);
+        }
+
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(0xE6181A22);
+        panelBg.setStroke(UiHelper.dp(this, 1), 0xFF282C38);
+        panelBg.setCornerRadius(panelH * (34f / 96f));
+        centerPlaybackPanel.setBackground(panelBg);
+
+        int playIconTarget = Math.round(panelH * (36f / 96f));
+        int otherIconTarget = Math.round(panelH * (27f / 96f));
+
+        applyPanelIconSlot(btnLockScreen, edgeW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnFullscreen, edgeW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnSeekBack10, slotW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnPrevVideo, slotW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnPlayPause, playW, panelH, playIconTarget);
+        applyPanelIconSlot(btnNextVideo, slotW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnSeekForward10, slotW, panelH, otherIconTarget);
+
+        int divPadV = Math.max(UiHelper.dp(this, 8), Math.round(panelH * 0.16f));
+        for (View div : new View[]{panelDividerLeft, panelDividerRight}) {
+            if (div != null && div.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) div.getLayoutParams();
+                dlp.width = divW;
+                dlp.height = Math.max(UiHelper.dp(this, 18), panelH - (divPadV * 2));
+                div.setLayoutParams(dlp);
+            }
+        }
+        centerPlaybackPanel.post(() -> updateStartOverPosition(false));
+    }
+
+    private static void applyPanelIconSlot(@Nullable ImageView iv, int slotW, int slotH, int iconSize) {
+        if (iv == null) return;
+        ViewGroup.LayoutParams lp = iv.getLayoutParams();
+        if (lp != null) {
+            lp.width = slotW;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            iv.setLayoutParams(lp);
+        }
+        int padH = Math.max(4, (slotW - iconSize) / 2);
+        int padV = Math.max(4, (slotH - iconSize) / 2);
+        iv.setPadding(padH, padV, padH, padV);
+    }
+
+    private void showStartOverPillIfNeeded() {
+        handler.removeCallbacks(hideStartOverRun);
+        if (btnStartOver == null) return;
+        if (!startOverAvailable || isLocked || isModalOpen) {
+            btnStartOver.animate().cancel();
+            btnStartOver.setVisibility(View.GONE);
+            btnStartOver.setTranslationY(0f);
+            return;
+        }
+        btnStartOver.animate().cancel();
+        btnStartOver.setTranslationY(0f);
+        btnStartOver.setAlpha(0f);
+        btnStartOver.setVisibility(View.VISIBLE);
+        btnStartOver.bringToFront();
+        btnStartOver.animate().alpha(1f).setDuration(180).start();
+        updateStartOverPosition(false);
+        handler.postDelayed(hideStartOverRun, 6000L);
+    }
+
+    private void hideStartOverPill(boolean animate) {
+        handler.removeCallbacks(hideStartOverRun);
+        if (btnStartOver == null || btnStartOver.getVisibility() != View.VISIBLE) return;
+        btnStartOver.animate().cancel();
+        if (animate) {
+            btnStartOver.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                if (btnStartOver != null) {
+                    btnStartOver.setVisibility(View.GONE);
+                    btnStartOver.setAlpha(1f);
+                    btnStartOver.setTranslationY(0f);
+                }
+            }).start();
+        } else {
+            btnStartOver.setVisibility(View.GONE);
+            btnStartOver.setAlpha(1f);
+            btnStartOver.setTranslationY(0f);
+        }
+    }
+
+    private void updateStartOverPosition(boolean animate) {
+        if (btnStartOver == null || btnStartOver.getVisibility() != View.VISIBLE) return;
+        if (controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
+            btnStartOver.animate().cancel();
+            if (animate) btnStartOver.animate().translationY(0f).setDuration(180).start();
+            else btnStartOver.setTranslationY(0f);
+            return;
+        }
+        btnStartOver.post(() -> {
+            if (isFinishing() || isDestroyed() || btnStartOver == null || btnStartOver.getVisibility() != View.VISIBLE) return;
+            if (controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
+                btnStartOver.setTranslationY(0f);
+                return;
+            }
+            int[] startLoc = new int[2];
+            btnStartOver.getLocationInWindow(startLoc);
+            float restingBottomY = (startLoc[1] - btnStartOver.getTranslationY()) + btnStartOver.getHeight();
+            int startW = btnStartOver.getWidth();
+            int startRightX = startLoc[0] + startW;
+
+            int gap = UiHelper.dp(this, 8);
+            float targetBottomY = restingBottomY;
+            if (seekBar != null && seekBar.getHeight() > 0) {
+                int[] seekLoc = new int[2];
+                seekBar.getLocationInWindow(seekLoc);
+                targetBottomY = seekLoc[1] - gap;
+            }
+            if (bottomActionRow != null && bottomActionRow.getWidth() > 0) {
+                int[] actionLoc = new int[2];
+                bottomActionRow.getLocationInWindow(actionLoc);
+                if (startRightX + UiHelper.dp(this, 10) > actionLoc[0] && bottomControls != null) {
+                    int[] bcLoc = new int[2];
+                    bottomControls.getLocationInWindow(bcLoc);
+                    targetBottomY = Math.min(targetBottomY, bcLoc[1] - gap);
+                }
+            }
+            float desiredTransY = Math.min(0f, targetBottomY - restingBottomY);
+            btnStartOver.animate().cancel();
+            if (animate) btnStartOver.animate().translationY(desiredTransY).setDuration(180).start();
+            else btnStartOver.setTranslationY(desiredTransY);
+        });
+    }
+
     private void hideControlsImmediately() {
         handler.removeCallbacks(hideRun);
         if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+        updateStartOverPosition(false);
         hideSystemUI();
     }
 
@@ -838,6 +973,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         handler.removeCallbacks(hideHudRun);
         isModalOpen = true;
         if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+        hideStartOverPill(false);
         if (topHudPill != null) topHudPill.setVisibility(View.GONE);
         if (seekHudContainer != null) seekHudContainer.setVisibility(View.GONE);
         if (tvGestureHud != null) tvGestureHud.setVisibility(View.GONE);
@@ -1061,6 +1197,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             handler.removeCallbacks(hwFallbackWatchdogRun);
             seekCoordinator.reset();
             volumeRampDone = false;
+            mediaPlayingEventReceived = false;
+            resumeSeekPending = false;
             voutReceived = false;
             autoLangApplied = false;
 
@@ -1134,6 +1272,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             long rawSaved = (prefs.isResumeEnabled() && keyPath != null) ? prefs.getPosition(keyPath) : 0L;
             pendingResumeApplied = false;
             pendingResumeMs = PrefsManager.computeResumeBackstepMs(rawSaved, itemDuration);
+            resumeSeekPending = pendingResumeMs > 0L && (itemDuration <= 0L || pendingResumeMs < itemDuration - 1500L);
+            startOverAvailable = resumeSeekPending;
+
             attachPlayerListener(seq);
             applyRatioMode();
             applySavedEqualizer();
@@ -1143,9 +1284,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             mMediaPlayer.setVolume(0);
             syncMuteUiOnly();
             schedulePlayWhenSurfaceReady(seq, desiredPortrait);
-            if ((launchedFromResume || pendingResumeMs > 0L) && !isLocked && !isModalOpen) {
+
+            // Always start hidden on every video launch; show controls only on screen tap
+            if (!isModalOpen) {
                 hideControlsImmediately();
             }
+            showStartOverPillIfNeeded();
 
             if (prefs.isSubAutoLoad() && !playPath.startsWith("content://")) {
                 playerBgExec.execute(() -> {
@@ -1160,9 +1304,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                         });
                     }
                 });
-            }
-            if (!launchedFromResume && pendingResumeMs <= 0L) {
-                scheduleHide();
             }
         } catch (Exception e) {
             Toast.makeText(this, "Cannot open media", Toast.LENGTH_SHORT).show();
@@ -1230,6 +1371,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     }
 
     private void performSeekWithAntiPop(long targetMs, boolean fastSeek) {
+        performSeekWithAntiPop(targetMs, fastSeek, 140L);
+    }
+
+    private void performSeekWithAntiPop(long targetMs, boolean fastSeek, long fadeSettleMs) {
         if (mMediaPlayer == null) return;
         final int seq = playbackSeq;
         final int token = ++seekAudioToken;
@@ -1246,6 +1391,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq || token != seekAudioToken) {
                 return;
             }
+            try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
             try {
                 mMediaPlayer.setTime(targetMs, fastSeek);
             } catch (Exception ignored) {}
@@ -1253,16 +1399,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             if (needRamp) {
                 volumeRampDone = true;
                 final int target = volumeBoost;
+                final long settle = Math.max(135L, fadeSettleMs);
                 if (!prefs.isStartupFadeEnabled()) {
                     seekVolumeHandler.postDelayed(() -> {
                         if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                                 && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                             mMediaPlayer.setVolume(target);
                         }
-                    }, 135L);
+                    }, settle);
                 } else {
-                    final float[] steps = {0.02f, 0.06f, 0.13f, 0.23f, 0.36f, 0.51f, 0.67f, 0.82f, 0.93f, 1.0f};
-                    final long[] delays = {140L, 160L, 180L, 200L, 222L, 244L, 266L, 288L, 312L, 338L};
+                    final float[] steps = {0.01f, 0.04f, 0.09f, 0.17f, 0.29f, 0.43f, 0.59f, 0.75f, 0.90f, 1.0f};
+                    final long[] offsets = {0L, 24L, 48L, 74L, 102L, 132L, 164L, 198L, 234L, 270L};
                     for (int i = 0; i < steps.length; i++) {
                         final int v = Math.round(target * steps[i]);
                         seekVolumeHandler.postDelayed(() -> {
@@ -1270,15 +1417,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                                     && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                                 mMediaPlayer.setVolume(v);
                             }
-                        }, delays[i]);
+                        }, settle + offsets[i]);
                     }
                 }
             }
         };
 
         if (prevVol > 0) {
-            // Give Android AudioTrack 1 frame (22ms) to zero mixer gain before flushing decoder buffers
-            seekVolumeHandler.postDelayed(dispatchTime, 22L);
+            // Give Android AudioTrack 1 frame (24ms) to zero mixer gain before flushing decoder buffers
+            seekVolumeHandler.postDelayed(dispatchTime, 24L);
         } else {
             dispatchTime.run();
         }
@@ -1348,7 +1495,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) return;
             if (ev.type == MediaPlayer.Event.Opening) {
                 volumeRampDone = false;
+                mediaPlayingEventReceived = false;
                 mMediaPlayer.setVolume(0);
+            } else if (ev.type == MediaPlayer.Event.Buffering || ev.type == MediaPlayer.Event.ESAdded) {
+                if (!volumeRampDone || resumeSeekPending) {
+                    mMediaPlayer.setVolume(0);
+                }
             } else if (ev.type == MediaPlayer.Event.LengthChanged) {
                 long len = ev.getLengthChanged();
                 if (len > 0) {
@@ -1358,10 +1510,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 }
             } else if (ev.type == MediaPlayer.Event.TimeChanged) {
                 long t = ev.getTimeChanged();
-                boolean waitingInitialResume = !pendingResumeApplied && pendingResumeMs > 0L;
-                if (!volumeRampDone && !waitingInitialResume && t >= 20L) {
+                boolean waitingResume = resumeSeekPending || (!pendingResumeApplied && pendingResumeMs > 0L);
+                if (!volumeRampDone && mediaPlayingEventReceived && !waitingResume && t >= 40L) {
                     volumeRampDone = true;
-                    rampVolumeIn(playbackSeq);
+                    rampVolumeIn(playbackSeq, 150L);
                 }
                 if (abPointA >= 0 && abPointB > abPointA && t >= abPointB) {
                     requestSeek(abPointA, true, true, false);
@@ -1377,6 +1529,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                     tvRemainingTime.setText(formatEndTime(t, totalLen));
                 }
             } else if (ev.type == MediaPlayer.Event.Playing) {
+                mediaPlayingEventReceived = true;
                 btnPlayPause.setImageResource(R.drawable.ic_pause);
                 updateMediaSessionState(PlaybackState.STATE_PLAYING);
                 applyPreferredLanguageTracks();
@@ -1387,12 +1540,18 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 }
                 if (!pendingResumeApplied && pendingResumeMs > 0L && (len <= 0 || pendingResumeMs < len - 1500L)) {
                     pendingResumeApplied = true;
+                    resumeSeekPending = false;
                     mMediaPlayer.setVolume(0);
-                    requestSeek(pendingResumeMs, true, true, true);
+                    SeekCoordinator.SeekAction action = seekCoordinator.requestSeek(
+                            pendingResumeMs, len, SystemClock.elapsedRealtime(), true);
+                    updateSeekUi(action.targetMs, len);
+                    performSeekWithAntiPop(action.targetMs, true, 220L);
                 } else if (!volumeRampDone) {
                     pendingResumeApplied = true;
+                    resumeSeekPending = false;
                     volumeRampDone = true;
-                    rampVolumeIn(playbackSeq);
+                    mMediaPlayer.setVolume(0);
+                    rampVolumeIn(playbackSeq, 155L);
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
@@ -1603,21 +1762,33 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
 
         findViewById(R.id.btnSpeed).setOnClickListener(v -> showSpeedDialog());
         findViewById(R.id.btnPlaybackMore).setOnClickListener(v -> showPlaybackMenu());
+        if (btnStartOver != null) {
+            btnStartOver.setOnClickListener(v -> {
+                startOverAvailable = false;
+                pendingResumeMs = 0L;
+                pendingResumeApplied = true;
+                resumeSeekPending = false;
+                hideStartOverPill(true);
+                requestSeek(0L, true, true, true);
+                showHud("Started from beginning");
+                if (controlsOverlay.getVisibility() == View.VISIBLE) {
+                    scheduleHide();
+                }
+            });
+        }
 
         btnLockScreen.setOnClickListener(v -> {
             isLocked = true;
             kidsLock = false;
-            handler.removeCallbacks(hideRun);
-            controlsOverlay.setVisibility(View.GONE);
-            hideSystemUI();
+            hideControlsImmediately();
+            hideStartOverPill(false);
             showUnlockBtnTemporarily();
         });
         btnLockScreen.setOnLongClickListener(v -> {
             isLocked = true;
             kidsLock = true;
-            handler.removeCallbacks(hideRun);
-            controlsOverlay.setVisibility(View.GONE);
-            hideSystemUI();
+            hideControlsImmediately();
+            hideStartOverPill(false);
             showUnlockBtnTemporarily();
             showHud("Kids Lock Active (Long-press to unlock)");
             return true;
@@ -1668,6 +1839,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyOrientationHudLayout();
+        applyResponsivePlayerPanelLayout();
         if (ratioMode == 7 && mMediaPlayer != null && mVideoLayout != null) {
             mVideoLayout.post(() -> {
                 if (mMediaPlayer != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
@@ -1683,6 +1855,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (isInPictureInPictureMode) {
             controlsOverlay.setVisibility(View.GONE);
+            hideStartOverPill(false);
             btnUnlock.setVisibility(View.GONE);
         } else if (!isLocked) {
             showControls();
@@ -1695,9 +1868,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         BottomSheetDialog bs = new BottomSheetDialog(this);
         View root = getLayoutInflater().inflate(R.layout.sheet_queue, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
         MaxHeightScrollView queueScroll = root.findViewById(R.id.queueScroll);
-        UiHelper.capScrollHeight(queueScroll, 0.52f);
+        UiHelper.capScrollHeight(queueScroll, 0.40f);
 
         TextView tvQTitle = root.findViewById(R.id.tvQueueTitle);
         ImageView btnQShuffle = root.findViewById(R.id.btnQueueShuffle);
@@ -1891,13 +2064,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         BottomSheetDialog bs = new BottomSheetDialog(this);
         View root = getLayoutInflater().inflate(R.layout.sheet_playback_tools, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.toolsScrollView), 0.66f);
+        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.toolsScrollView), 0.44f);
 
         int accent = prefs.getAccentColor();
         GradientDrawable activeChipBg = new GradientDrawable();
         activeChipBg.setColor(accent);
-        activeChipBg.setCornerRadius(UiHelper.dp(this, 18));
+        activeChipBg.setCornerRadius(UiHelper.dp(this, 16));
 
         VideoItem curItem = PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()
                 ? PlaylistHolder.currentList.get(PlaylistHolder.currentIndex) : null;
@@ -1919,7 +2092,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             final int mode = i;
             if (shownDec == mode) decChips[i].setBackground(activeChipBg.getConstantState().newDrawable());
             else decChips[i].setBackgroundResource(R.drawable.bg_chip_pill);
-            decChips[i].setTextColor(0xFFF1F2F6);
+            decChips[i].setTextColor(0xFFF1F3F7);
             decChips[i].setOnClickListener(v -> {
                 bs.dismiss();
                 applyDecoderMode(mode, false);
@@ -1980,14 +2153,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         });
 
         LinearLayout list = root.findViewById(R.id.toolsActionList);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_speed, "Playback Speed", String.format(Locale.US, "%.2fx", currentSpeed), false, this::showSpeedDialog);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_fit_screen, "Aspect Ratio & Zoom", ASPECT_NAMES[ratioMode] + (Math.abs(zoomScale - 1.0f) > 0.03f ? " (" + Math.round(zoomScale * 100f) + "%)" : ""), false, () -> PlayerDialogsHelper.showAspectRatioPicker(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_tune, "Picture, Rotation & Deinterlace", videoRotationDeg + "°", false, () -> PlayerDialogsHelper.showVideoAdjustSheet(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_equalizer, "10-Band Equalizer", eqPresetIndex == 0 ? "Flat" : (eqPresetIndex < 0 ? "Custom" : MediaPlayer.Equalizer.getPresetName(eqPresetIndex - 1)), false, () -> PlayerDialogsHelper.showEqualizerSheet(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_volume, "Audio Boost & Sync", volumeBoost + "% • " + audioDelayMs + "ms", false, this::showAudioEffectDialog);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sub, "Subtitle Style & Sync", prefs.getSubSize() + "sp • " + subDelayMs + "ms", false, this::showSubtitleToolsChoice);
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_bookmark, "Bookmarks & Chapters", curItem != null ? (prefs.getBookmarks(curItem.path).size() + " saved") : null, false, () -> PlayerDialogsHelper.showBookmarksAndChaptersSheet(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_repeat, "A-B Repeat", abPointA < 0 ? "Off" : abPointB < 0 ? "Set B" : "Active", false, () -> {
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_speed, "Playback Speed", String.format(Locale.US, "%.2fx", currentSpeed), false, this::showSpeedDialog);
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_fit_screen, "Aspect Ratio & Zoom", ASPECT_NAMES[ratioMode] + (Math.abs(zoomScale - 1.0f) > 0.03f ? " (" + Math.round(zoomScale * 100f) + "%)" : ""), false, () -> PlayerDialogsHelper.showAspectRatioPicker(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_tune, "Picture, Rotation & Deinterlace", videoRotationDeg + "°", false, () -> PlayerDialogsHelper.showVideoAdjustSheet(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_equalizer, "10-Band Equalizer", eqPresetIndex == 0 ? "Flat" : (eqPresetIndex < 0 ? "Custom" : MediaPlayer.Equalizer.getPresetName(eqPresetIndex - 1)), false, () -> PlayerDialogsHelper.showEqualizerSheet(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_volume, "Audio Boost & Sync", volumeBoost + "% • " + audioDelayMs + "ms", false, this::showAudioEffectDialog);
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_sub, "Subtitle Style & Sync", prefs.getSubSize() + "sp • " + subDelayMs + "ms", false, this::showSubtitleToolsChoice);
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_bookmark, "Bookmarks & Chapters", curItem != null ? (prefs.getBookmarks(curItem.path).size() + " saved") : null, false, () -> PlayerDialogsHelper.showBookmarksAndChaptersSheet(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_repeat, "A-B Repeat", abPointA < 0 ? "Off" : abPointB < 0 ? "Set B" : "Active", false, () -> {
             if (mMediaPlayer == null) return;
             if (abPointA < 0) { abPointA = mMediaPlayer.getTime(); showHud("Point A Set"); }
             else if (abPointB < 0) {
@@ -1997,8 +2170,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             } else { abPointA = -1; abPointB = -1; showHud("A-B Cleared"); }
             updateAbBadge();
         });
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_sleep, "Sleep Timer", sleepAtEnd ? "End of item" : sleepAtQueueEnd ? "End of queue" : "Set timer", false, () -> PlayerDialogsHelper.showSleepTimerSheet(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_step, "Frame Step (+1 Frame)", "Step forward", false, () -> {
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_sleep, "Sleep Timer", sleepAtEnd ? "End of item" : sleepAtQueueEnd ? "End of queue" : "Set timer", false, () -> PlayerDialogsHelper.showSleepTimerSheet(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_step, "Frame Step (+1 Frame)", "Step forward", false, () -> {
             if (mMediaPlayer != null) {
                 if (mMediaPlayer.isPlaying()) mMediaPlayer.pause();
                 long anchor = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
@@ -2008,16 +2181,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         });
         if (curItem != null && !curItem.isVaultItem && curItem.path != null) {
             boolean done = prefs.isCompleted(curItem.path);
-            UiHelper.addSheetRow(this, list, bs, R.drawable.ic_check_circle, done ? "Mark Unplayed" : "Mark Completed", done ? "Completed" : null, false, () -> {
+            UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_check_circle, done ? "Mark Unplayed" : "Mark Completed", done ? "Completed" : null, false, () -> {
                 boolean next = !done;
                 prefs.setCompleted(curItem.path, next);
                 if (next) prefs.savePosition(curItem.path, 0L);
                 showHud(next ? "Marked Completed" : "Marked Unplayed");
             });
-            UiHelper.addSheetRow(this, list, bs, R.drawable.ic_tune, "Lock Decoder for This File Only", fileDec >= 0 ? decLabels[fileDec] : "Global", false, () -> showPerFileDecoderDialog(curItem));
+            UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_tune, "Lock Decoder for This File Only", fileDec >= 0 ? decLabels[fileDec] : "Global", false, () -> showPerFileDecoderDialog(curItem));
         }
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_info, "Live Diagnostics & Codec Info", decLabels[activeDecoder], false, () -> PlayerDialogsHelper.showDiagnosticsDialog(this, this));
-        UiHelper.addSheetRow(this, list, bs, R.drawable.ic_settings, "Player Settings", "Gestures & preferences", false, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_info, "Live Diagnostics & Codec Info", decLabels[activeDecoder], false, () -> PlayerDialogsHelper.showDiagnosticsDialog(this, this));
+        UiHelper.addCompactSheetRow(this, list, bs, R.drawable.ic_settings, "Player Settings", "Gestures & preferences", false, () -> startActivity(new Intent(this, SettingsActivity.class)));
 
         bs.setOnDismissListener(d -> endModal(token));
         bs.show();
@@ -2106,8 +2279,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         BottomSheetDialog bs = new BottomSheetDialog(this);
         View root = getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.50f);
+        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.36f);
 
         ((TextView) root.findViewById(R.id.tvDialogTitle)).setText("Audio Boost & Sync");
         root.findViewById(R.id.rowOpenExternal).setVisibility(View.GONE);
@@ -2161,30 +2334,29 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         BottomSheetDialog bs = new BottomSheetDialog(this);
         View root = getLayoutInflater().inflate(R.layout.sheet_speed, null);
         bs.setContentView(root);
-        UiHelper.setupBottomSheet(bs);
+        UiHelper.setupCompactPlayerSheet(bs);
 
         int accent = prefs.getAccentColor();
-        int accentSoft = prefs.getAccentSoftColor();
         GradientDrawable activeChipBg = new GradientDrawable();
         activeChipBg.setColor(accent);
-        activeChipBg.setCornerRadius(UiHelper.dp(this, 18));
+        activeChipBg.setCornerRadius(UiHelper.dp(this, 16));
 
         TextView tvVal = root.findViewById(R.id.tvSpeedValue);
         SeekBar sb = root.findViewById(R.id.speedSeekBar);
         LinearLayout presetsRow = root.findViewById(R.id.speedPresetsRow);
         Switch swPitch = root.findViewById(R.id.swSpeedPitch);
 
-        tvVal.setTextColor(accent);
+        tvVal.setTextColor(0xFF65A3FF);
         sb.setProgressTintList(ColorStateList.valueOf(accent));
 
         if (swPitch != null) {
             boolean pOn = prefs.isPitchPreserveSpeed();
             swPitch.setChecked(pOn);
             swPitch.setThumbTintList(ColorStateList.valueOf(pOn ? 0xFFFFFFFF : 0xFFE4E7EE));
-            swPitch.setTrackTintList(ColorStateList.valueOf(pOn ? 0xFF4B8DF8 : 0xFF363A46));
+            swPitch.setTrackTintList(ColorStateList.valueOf(pOn ? 0xFF4D8FF5 : 0xFF2A2E3B));
             swPitch.setOnCheckedChangeListener((b, chk) -> {
                 swPitch.setThumbTintList(ColorStateList.valueOf(chk ? 0xFFFFFFFF : 0xFFE4E7EE));
-                swPitch.setTrackTintList(ColorStateList.valueOf(chk ? 0xFF4B8DF8 : 0xFF363A46));
+                swPitch.setTrackTintList(ColorStateList.valueOf(chk ? 0xFF4D8FF5 : 0xFF2A2E3B));
                 prefs.raw().edit().putBoolean("pitch_preserve", chk).apply();
                 showHud(chk ? "Pitch Preservation: ON" : "Pitch Preservation: OFF");
             });
@@ -2211,13 +2383,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             TextView chip = new TextView(this);
             chip.setText(String.format(Locale.US, "%.2gx", pv));
             boolean isCur = Math.abs(currentSpeed - pv) < 0.03f;
-            chip.setTextColor(0xFFF1F2F6);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            chip.setTextColor(0xFFF1F3F7);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             chip.setTypeface(Typeface.DEFAULT_BOLD);
             chip.setGravity(Gravity.CENTER);
             if (isCur) chip.setBackground(activeChipBg.getConstantState().newDrawable());
             else chip.setBackgroundResource(R.drawable.bg_chip_pill);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 34), 1f);
             int marginH = UiHelper.dp(this, 2);
             lp.setMargins(marginH, 0, marginH, 0);
             chip.setOnClickListener(v -> {
@@ -2439,9 +2611,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 }
                 if (!prefs.isGestureTap()) return true;
                 if (controlsOverlay.getVisibility() == View.VISIBLE) {
-                    handler.removeCallbacks(hideRun);
-                    controlsOverlay.setVisibility(View.GONE);
-                    hideSystemUI();
+                    hideControlsImmediately();
                 } else {
                     showControls();
                 }
@@ -2651,6 +2821,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         if (isModalOpen || isLocked) return;
         showSystemBars();
         controlsOverlay.setVisibility(View.VISIBLE);
+        updateStartOverPosition(true);
         scheduleHide();
     }
 

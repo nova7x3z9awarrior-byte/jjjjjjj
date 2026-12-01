@@ -75,27 +75,80 @@ final class UiHelper {
     }
 
     static void setupBottomSheet(BottomSheetDialog bs) {
+        configureSheet(bs, false);
+    }
+
+    static void setupCompactPlayerSheet(BottomSheetDialog bs) {
+        configureSheet(bs, true);
+    }
+
+    private static void configureSheet(BottomSheetDialog bs, boolean compactPlayer) {
+        bs.setCancelable(true);
+        bs.setCanceledOnTouchOutside(true);
         bs.setOnShowListener(dialog -> {
+            Window w = bs.getWindow();
+            if (w != null && compactPlayer) {
+                w.setDimAmount(0.42f);
+            }
             View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) {
-                sheet.setBackgroundColor(Color.TRANSPARENT);
-                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(sheet);
-                behavior.setFitToContents(true);
-                behavior.setSkipCollapsed(true);
-                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-                sheet.requestLayout();
+                applySheetPresentation(sheet, compactPlayer);
             }
         });
         View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet != null) {
-            sheet.setBackgroundColor(Color.TRANSPARENT);
+            applySheetPresentation(sheet, compactPlayer);
         }
         try {
             BottomSheetBehavior<?> behavior = bs.getBehavior();
+            behavior.setDraggable(true);
+            behavior.setHideable(true);
             behavior.setFitToContents(true);
             behavior.setSkipCollapsed(true);
             behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
         } catch (Exception ignored) {}
+    }
+
+    private static void applySheetPresentation(View sheet, boolean compactPlayer) {
+        sheet.setBackgroundColor(Color.TRANSPARENT);
+        Context ctx = sheet.getContext();
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        boolean landscape = screenW > screenH;
+
+        int targetW;
+        if (compactPlayer) {
+            targetW = landscape
+                    ? Math.min(Math.round(screenW * 0.54f), dp(ctx, 420))
+                    : Math.min(Math.round(screenW * 0.88f), dp(ctx, 360));
+        } else {
+            targetW = landscape
+                    ? Math.min(Math.round(screenW * 0.72f), dp(ctx, 480))
+                    : ViewGroup.LayoutParams.MATCH_PARENT;
+        }
+
+        ViewGroup.LayoutParams rawLp = sheet.getLayoutParams();
+        if (rawLp != null) {
+            rawLp.width = targetW;
+            if (rawLp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+                ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) rawLp).gravity =
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            } else if (rawLp instanceof FrameLayout.LayoutParams) {
+                ((FrameLayout.LayoutParams) rawLp).gravity =
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            }
+            sheet.setLayoutParams(rawLp);
+        }
+
+        try {
+            BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(sheet);
+            behavior.setDraggable(true);
+            behavior.setHideable(true);
+            behavior.setFitToContents(true);
+            behavior.setSkipCollapsed(true);
+            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        } catch (Exception ignored) {}
+        sheet.requestLayout();
     }
 
     static void capScrollHeight(View scrollView, float maxScreenFraction) {
@@ -122,12 +175,23 @@ final class UiHelper {
 
     static void addSheetRow(Context ctx, LinearLayout parent, BottomSheetDialog bs, int iconRes,
                             String label, @Nullable String valueBadge, boolean danger, Runnable action) {
+        addSheetRowInternal(ctx, parent, bs, iconRes, label, valueBadge, danger, false, action);
+    }
+
+    static void addCompactSheetRow(Context ctx, LinearLayout parent, BottomSheetDialog bs, int iconRes,
+                                   String label, @Nullable String valueBadge, boolean danger, Runnable action) {
+        addSheetRowInternal(ctx, parent, bs, iconRes, label, valueBadge, danger, true, action);
+    }
+
+    private static void addSheetRowInternal(Context ctx, LinearLayout parent, BottomSheetDialog bs, int iconRes,
+                                            String label, @Nullable String valueBadge, boolean danger,
+                                            boolean compact, Runnable action) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(ctx, 48));
-        int pH = dp(ctx, 8);
-        int pV = dp(ctx, 11);
+        row.setMinimumHeight(dp(ctx, compact ? 38 : 42));
+        int pH = dp(ctx, compact ? 6 : 8);
+        int pV = dp(ctx, compact ? 6 : 8);
         row.setPadding(pH, pV, pH, pV);
 
         TypedValue tvAttr = new TypedValue();
@@ -136,23 +200,23 @@ final class UiHelper {
 
         ImageView iv = new ImageView(ctx);
         iv.setImageResource(iconRes);
-        iv.setImageTintList(ColorStateList.valueOf(danger ? 0xFFF04444 : 0xFFB8BBC5));
-        int iconSize = dp(ctx, 22);
+        iv.setImageTintList(ColorStateList.valueOf(danger ? 0xFFE53935 : 0xFFD4D8E2));
+        int iconSize = dp(ctx, compact ? 18 : 20);
         row.addView(iv, new LinearLayout.LayoutParams(iconSize, iconSize));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(danger ? 0xFFF04444 : 0xFFF1F2F6);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tv.setTextColor(danger ? 0xFFE53935 : 0xFFF1F3F7);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 13f : 14f);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.setMargins(dp(ctx, 14), 0, dp(ctx, 8), 0);
+        tlp.setMargins(dp(ctx, compact ? 11 : 12), 0, dp(ctx, 8), 0);
         row.addView(tv, tlp);
 
         if (valueBadge != null && !valueBadge.isEmpty()) {
             TextView tvVal = new TextView(ctx);
             tvVal.setText(valueBadge);
-            tvVal.setTextColor(new PrefsManager(ctx).getAccentColor());
-            tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tvVal.setTextColor(0xFF65A3FF);
+            tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 11.5f : 12f);
             tvVal.setTypeface(Typeface.DEFAULT_BOLD);
             row.addView(tvVal);
         }

@@ -5,22 +5,22 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet_dark"
     android:orientation="vertical"
-    android:paddingTop="12dp"
-    android:paddingBottom="18dp">
+    android:paddingTop="10dp"
+    android:paddingBottom="12dp">
 
     <View
-        android:layout_width="38dp"
-        android:layout_height="4dp"
+        android:layout_width="34dp"
+        android:layout_height="3.5dp"
         android:layout_gravity="center_horizontal"
         android:background="@color/nexa_border" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="20dp">
+        android:paddingHorizontal="16dp">
 
         <TextView
             android:id="@+id/tvDialogTitle"
@@ -29,7 +29,7 @@
             android:layout_weight="1"
             android:text="Subtitle"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="17.5sp"
+            android:textSize="15.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -37,10 +37,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_chip_pill"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
             android:textColor="@color/nexa_blue_light"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
@@ -48,16 +48,16 @@
     <LinearLayout
         android:id="@+id/rowOpenExternal"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="40dp"
         android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="20dp">
+        android:paddingHorizontal="16dp">
 
         <ImageView
             android:id="@+id/ivOpenExternal"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_folder_outline"
             app:tint="@color/nexa_blue_light" />
@@ -66,10 +66,10 @@
             android:id="@+id/tvOpenExternal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="10dp"
             android:text="Open subtitle file..."
             android:textColor="@color/nexa_blue_light"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -77,7 +77,7 @@
         android:id="@+id/trackScrollView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="12dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -90,13 +90,13 @@
     <LinearLayout
         android:id="@+id/rowTrackSync"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_card_dark"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="14dp">
+        android:paddingHorizontal="12dp">
 
         <TextView
             android:id="@+id/tvTrackSyncLabel"
@@ -105,48 +105,48 @@
             android:layout_weight="1"
             android:text="Sync Offset: 0 ms"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnTrackSyncMinus"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="28dp"
             android:background="@drawable/bg_chip_pill"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="-100ms"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnTrackSyncPlus"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_chip_pill"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="+100ms"
             android:textColor="@color/nexa_blue_light"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/rowTrackSettings"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="40dp"
         android:layout_marginTop="4dp"
         android:background="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="20dp">
+        android:paddingHorizontal="16dp">
 
         <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_settings"
             app:tint="@color/nexa_icon_primary" />
@@ -155,15 +155,15 @@
             android:id="@+id/tvTrackSettings"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:text="Sync &amp; Advanced Settings"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_chevron_right" />
     </LinearLayout>
