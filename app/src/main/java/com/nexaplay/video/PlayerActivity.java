@@ -125,9 +125,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         @Override public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent != null ? intent.getAction() : null)) {
                 if (prefs != null && prefs.isPauseOnNoisy() && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                    mMediaPlayer.pause();
-                    if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
-                    updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                    pausePlayback();
                     showHud("Headphones disconnected — Paused");
                 }
             }
@@ -182,10 +180,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     };
     private final Runnable sleepStopRun = () -> {
         if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-            mMediaPlayer.pause();
+            pausePlayback();
         }
-        updateMediaSessionState(PlaybackState.STATE_PAUSED);
-        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
         if (prefs != null && prefs.getSleepTimerAction() == 1) {
             finish();
         } else {
@@ -279,7 +275,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             lastBottomInset = sys.bottom;
             lastLeftInset = sys.left;
             lastRightInset = sys.right;
-            v.setPadding(sys.left, 0, sys.right, sys.bottom);
+            v.setPadding(0, 0, 0, sys.bottom);
             if (lockOverlay != null) {
                 lockOverlay.setPadding(sys.left, 0, sys.right, sys.bottom);
             }
@@ -290,7 +286,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 btnStartOver.setLayoutParams(slp);
             }
             if (topArea != null) {
-                topArea.setPadding(0, Math.max(UiHelper.dp(this, 6), sys.top), 0, 0);
+                topArea.setPadding(sys.left, Math.max(UiHelper.dp(this, 6), sys.top), sys.right, 0);
+            }
+            if (bottomControls != null) {
+                int hPad = UiHelper.dp(this, 12);
+                int bPad = getResources().getDimensionPixelSize(R.dimen.player_bottom_controls_padding_bottom);
+                bottomControls.setPadding(sys.left + hPad, 0, sys.right + hPad, bPad);
             }
             if (topHudPill != null) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) topHudPill.getLayoutParams();
@@ -326,8 +327,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             if (am != null) {
                 focusListener = fc -> {
                     if (fc == AudioManager.AUDIOFOCUS_LOSS && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                        mMediaPlayer.pause();
-                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                        pausePlayback();
                     }
                 };
                 am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
@@ -351,7 +351,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         } else {
             opts.add("--aout=android_audiotrack");
         }
-        opts.add("--file-caching=450");
+        opts.add("--file-caching=750");
         opts.add("--network-caching=800");
         opts.add("--input-fast-seek");
         opts.add("--no-stats");
@@ -481,16 +481,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             mediaSession.setCallback(new MediaSession.Callback() {
                 @Override public void onPlay() {
                     if (mMediaPlayer != null && !mMediaPlayer.isPlaying()) {
-                        mMediaPlayer.play();
-                        btnPlayPause.setImageResource(R.drawable.ic_pause);
-                        updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                        resumePlayback();
                     }
                 }
                 @Override public void onPause() {
                     if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                        mMediaPlayer.pause();
-                        btnPlayPause.setImageResource(R.drawable.ic_play);
-                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                        pausePlayback();
                     }
                 }
                 @Override public void onSkipToNext() { switchNextVideo(); }
@@ -639,30 +635,80 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     private void rampVolumeIn(final int seq, final long holdSilentMs) {
         volumeRampHandler.removeCallbacksAndMessages(null);
         if (mMediaPlayer == null || isMuted || isDraggingSeek || isSwipeSeeking) {
-            if (mMediaPlayer != null) mMediaPlayer.setVolume(0);
+            if (mMediaPlayer != null) {
+                try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+            }
             return;
         }
         try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
         final int target = volumeBoost;
         final long settle = Math.max(120L, holdSilentMs);
+        // Re-assert silence while AudioTrack hardware stream stabilizes
+        volumeRampHandler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq) {
+                try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+            }
+        }, Math.min(40L, settle / 2L));
         if (!prefs.isStartupFadeEnabled()) {
             volumeRampHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
+                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                        && !isMuted && !isDraggingSeek && !isSwipeSeeking && mMediaPlayer.isPlaying()) {
                     mMediaPlayer.setVolume(target);
                 }
             }, settle);
             return;
         }
-        // Hold silent past initial audio frame decode & AudioTrack stabilization, then smooth S-curve fade-in
-        final float[] curve = {0.01f, 0.03f, 0.08f, 0.16f, 0.27f, 0.41f, 0.57f, 0.74f, 0.89f, 1.0f};
-        final int[] offsets = {0, 26, 54, 84, 116, 150, 186, 224, 264, 305};
+        // Smooth 540ms ease-in fade after decoder/AudioTrack settle so startup audio never bursts in suddenly
+        final float[] curve = {0.0f, 0.01f, 0.03f, 0.07f, 0.13f, 0.21f, 0.31f, 0.43f, 0.57f, 0.71f, 0.85f, 0.95f, 1.0f};
+        final int[] offsets = {0, 40, 80, 125, 170, 215, 260, 305, 355, 405, 455, 500, 545};
         for (int i = 0; i < curve.length; i++) {
             final int v = Math.round(target * curve[i]);
             volumeRampHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
+                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                        && !isMuted && !isDraggingSeek && !isSwipeSeeking && mMediaPlayer.isPlaying()) {
                     mMediaPlayer.setVolume(v);
                 }
             }, settle + offsets[i]);
+        }
+    }
+
+    private void pausePlayback() {
+        if (mMediaPlayer == null) return;
+        volumeRampHandler.removeCallbacksAndMessages(null);
+        seekVolumeHandler.removeCallbacksAndMessages(null);
+        seekAudioToken++;
+        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+        try { mMediaPlayer.pause(); } catch (Exception ignored) {}
+        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
+        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+        handler.removeCallbacks(hideRun);
+    }
+
+    private void resumePlayback() {
+        if (mMediaPlayer == null) return;
+        final int seq = playbackSeq;
+        final int token = ++seekAudioToken;
+        volumeRampHandler.removeCallbacksAndMessages(null);
+        seekVolumeHandler.removeCallbacksAndMessages(null);
+        volumeRampDone = true;
+        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+        try { mMediaPlayer.play(); } catch (Exception ignored) {}
+        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
+        updateMediaSessionState(PlaybackState.STATE_PLAYING);
+        if (!isMuted && !isDraggingSeek && !isSwipeSeeking) {
+            final int target = volumeBoost;
+            final float[] steps = {0.0f, 0.08f, 0.24f, 0.48f, 0.75f, 1.0f};
+            final long[] delays = {50L, 76L, 104L, 134L, 165L, 195L};
+            for (int i = 0; i < steps.length; i++) {
+                final int v = Math.round(target * steps[i]);
+                seekVolumeHandler.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                            && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking
+                            && mMediaPlayer.isPlaying()) {
+                        mMediaPlayer.setVolume(v);
+                    }
+                }, delays[i]);
+            }
         }
     }
 
@@ -756,7 +802,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 lp.addRule(RelativeLayout.BELOW, R.id.topArea);
                 lp.addRule(RelativeLayout.ALIGN_PARENT_END);
                 lp.topMargin = UiHelper.dp(this, 8);
-                lp.setMarginEnd(UiHelper.dp(this, 12));
+                lp.setMarginEnd(lastRightInset + UiHelper.dp(this, 12));
             } else {
                 lp.removeRule(RelativeLayout.BELOW);
                 lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
@@ -764,7 +810,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 lp.topMargin = lastTopInset > 0
                         ? Math.max(UiHelper.dp(this, 16), lastTopInset + UiHelper.dp(this, 4))
                         : UiHelper.dp(this, 24);
-                lp.setMarginEnd(UiHelper.dp(this, 12));
+                lp.setMarginEnd(lastRightInset + UiHelper.dp(this, 12));
             }
             topRightActions.setLayoutParams(lp);
         }
@@ -774,25 +820,25 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         if (centerPlaybackPanel == null) return;
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        int availW = Math.max(UiHelper.dp(this, 260), screenW - lastLeftInset - lastRightInset);
+        int availW = Math.max(UiHelper.dp(this, 280), screenW - lastLeftInset - lastRightInset);
         boolean isPortrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT || screenH > screenW;
 
         int panelW;
         int panelH;
         if (isPortrait) {
-            panelW = Math.max(UiHelper.dp(this, 280), Math.min(availW - UiHelper.dp(this, 24), Math.round(availW * 0.92f)));
-            panelH = Math.max(UiHelper.dp(this, 50), Math.min(UiHelper.dp(this, 60), Math.round(panelW * 0.145f)));
+            panelW = Math.max(UiHelper.dp(this, 300), Math.min(availW - UiHelper.dp(this, 16), Math.round(availW * 0.94f)));
+            panelH = Math.max(UiHelper.dp(this, 48), Math.min(UiHelper.dp(this, 56), Math.round(panelW * 0.135f)));
         } else {
-            // Reference 810x96 px at 1536 px screen width (52.73% width, 96/810 aspect ratio), comfortably thick
-            panelW = Math.max(UiHelper.dp(this, 340), Math.min(UiHelper.dp(this, 560), Math.round(availW * (810f / 1536f))));
-            panelH = Math.max(UiHelper.dp(this, 52), Math.min(UiHelper.dp(this, 66), Math.round(panelW * (96f / 810f))));
+            // Target 820x96 px at 1536 px reference width (53.39% width, 96/820 height ratio), clamped cleanly with dp bounds
+            int targetW = Math.round(screenW * (820f / 1536f));
+            panelW = Math.max(UiHelper.dp(this, 340), Math.min(availW - UiHelper.dp(this, 16), Math.min(UiHelper.dp(this, 580), targetW)));
+            panelH = Math.max(UiHelper.dp(this, 48), Math.min(UiHelper.dp(this, 64), Math.round(panelW * (96f / 820f))));
         }
 
-        int edgeW = Math.max(UiHelper.dp(this, 38), Math.round(panelW * (90f / 810f)));
         int divW = UiHelper.dp(this, 1);
-        int centerAvail = Math.max(UiHelper.dp(this, 180), panelW - (edgeW * 2) - (divW * 2));
-        int slotW = centerAvail / 5;
-        int playW = centerAvail - (slotW * 4);
+        int usableW = Math.max(UiHelper.dp(this, 240), panelW - (divW * 2));
+        int slotW = usableW / 7;
+        int playW = usableW - (slotW * 6);
 
         ViewGroup.LayoutParams panelLp = centerPlaybackPanel.getLayoutParams();
         if (panelLp != null) {
@@ -804,26 +850,26 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         GradientDrawable panelBg = new GradientDrawable();
         panelBg.setColor(0xE6181A22);
         panelBg.setStroke(UiHelper.dp(this, 1), 0xFF282C38);
-        panelBg.setCornerRadius(panelH * (34f / 96f));
+        panelBg.setCornerRadius(panelH * (36f / 96f));
         centerPlaybackPanel.setBackground(panelBg);
 
-        int playIconTarget = Math.round(panelH * (36f / 96f));
-        int otherIconTarget = Math.round(panelH * (27f / 96f));
+        int playIconTarget = Math.round(panelH * (34f / 96f));
+        int otherIconTarget = Math.round(panelH * (28f / 96f));
 
-        applyPanelIconSlot(btnLockScreen, edgeW, panelH, otherIconTarget);
-        applyPanelIconSlot(btnFullscreen, edgeW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnLockScreen, slotW, panelH, otherIconTarget);
         applyPanelIconSlot(btnSeekBack10, slotW, panelH, otherIconTarget);
         applyPanelIconSlot(btnPrevVideo, slotW, panelH, otherIconTarget);
         applyPanelIconSlot(btnPlayPause, playW, panelH, playIconTarget);
         applyPanelIconSlot(btnNextVideo, slotW, panelH, otherIconTarget);
         applyPanelIconSlot(btnSeekForward10, slotW, panelH, otherIconTarget);
+        applyPanelIconSlot(btnFullscreen, slotW, panelH, otherIconTarget);
 
-        int divPadV = Math.max(UiHelper.dp(this, 8), Math.round(panelH * 0.16f));
+        int divH = Math.max(UiHelper.dp(this, 18), Math.round(panelH * 0.56f));
         for (View div : new View[]{panelDividerLeft, panelDividerRight}) {
             if (div != null && div.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) div.getLayoutParams();
                 dlp.width = divW;
-                dlp.height = Math.max(UiHelper.dp(this, 18), panelH - (divPadV * 2));
+                dlp.height = divH;
                 div.setLayoutParams(dlp);
             }
         }
@@ -1141,7 +1187,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                         mMediaPlayer.getVLCVout().setWindowSize(lw, lh);
                     }
                     mMediaPlayer.updateVideoSurfaces();
+                    try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
                     mMediaPlayer.play();
+                    try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
                     if (activeDecoder != MediaProbeHelper.DECODER_SW && !fallbackAttempted && prefs.isAutoHwToSwFallback()) {
                         handler.removeCallbacks(hwFallbackWatchdogRun);
                         handler.postDelayed(hwFallbackWatchdogRun, 1350L);
@@ -1220,7 +1268,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=450");
+            media.addOption(":file-caching=750");
             media.addOption(":network-caching=800");
             media.addOption(":input-fast-seek");
 
@@ -1511,9 +1559,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             } else if (ev.type == MediaPlayer.Event.TimeChanged) {
                 long t = ev.getTimeChanged();
                 boolean waitingResume = resumeSeekPending || (!pendingResumeApplied && pendingResumeMs > 0L);
-                if (!volumeRampDone && mediaPlayingEventReceived && !waitingResume && t >= 40L) {
+                if (!volumeRampDone && mediaPlayingEventReceived && !waitingResume && (voutReceived || t >= 50L)) {
                     volumeRampDone = true;
-                    rampVolumeIn(playbackSeq, 150L);
+                    rampVolumeIn(playbackSeq, 140L);
+                } else if (!volumeRampDone) {
+                    try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
                 }
                 if (abPointA >= 0 && abPointB > abPointA && t >= abPointB) {
                     requestSeek(abPointA, true, true, false);
@@ -1545,13 +1595,19 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                     SeekCoordinator.SeekAction action = seekCoordinator.requestSeek(
                             pendingResumeMs, len, SystemClock.elapsedRealtime(), true);
                     updateSeekUi(action.targetMs, len);
-                    performSeekWithAntiPop(action.targetMs, true, 220L);
+                    performSeekWithAntiPop(action.targetMs, true, 240L);
                 } else if (!volumeRampDone) {
                     pendingResumeApplied = true;
                     resumeSeekPending = false;
-                    volumeRampDone = true;
-                    mMediaPlayer.setVolume(0);
-                    rampVolumeIn(playbackSeq, 155L);
+                    try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+                    // Wait for actual video frame/clock progress before fading in; safety fallback after 450ms
+                    volumeRampHandler.removeCallbacksAndMessages(null);
+                    volumeRampHandler.postDelayed(() -> {
+                        if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !volumeRampDone) {
+                            volumeRampDone = true;
+                            rampVolumeIn(seq, 120L);
+                        }
+                    }, 450L);
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
@@ -1702,14 +1758,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         btnPlayPause.setOnClickListener(v -> {
             if (mMediaPlayer != null) {
                 if (mMediaPlayer.isPlaying()) {
-                    mMediaPlayer.pause();
-                    btnPlayPause.setImageResource(R.drawable.ic_play);
-                    updateMediaSessionState(PlaybackState.STATE_PAUSED);
-                    handler.removeCallbacks(hideRun);
+                    pausePlayback();
                 } else {
-                    mMediaPlayer.play();
-                    btnPlayPause.setImageResource(R.drawable.ic_pause);
-                    updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                    resumePlayback();
                     scheduleHide();
                 }
             }
@@ -2280,7 +2331,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         View root = getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.36f);
+        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.55f);
 
         ((TextView) root.findViewById(R.id.tvDialogTitle)).setText("Audio Boost & Sync");
         root.findViewById(R.id.rowOpenExternal).setVisibility(View.GONE);
@@ -2640,14 +2691,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                     showSideSeekHud(true, "+" + (dblTapAccumMs / 1000L) + "s");
                 } else {
                     if (mMediaPlayer.isPlaying()) {
-                        mMediaPlayer.pause();
-                        btnPlayPause.setImageResource(R.drawable.ic_play);
-                        updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                        pausePlayback();
                         showHud("Pause");
                     } else {
-                        mMediaPlayer.play();
-                        btnPlayPause.setImageResource(R.drawable.ic_pause);
-                        updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                        resumePlayback();
                         showHud("Play");
                     }
                 }
@@ -2972,8 +3019,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         if (!isBgPlay && !pip) {
             if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                mMediaPlayer.pause();
-                updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                pausePlayback();
             }
         }
     }

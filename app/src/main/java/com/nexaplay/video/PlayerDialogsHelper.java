@@ -74,7 +74,7 @@ final class PlayerDialogsHelper {
         View root = act.getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
-        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.36f);
+        UiHelper.capScrollHeight(root.findViewById(R.id.trackScrollView), 0.56f);
 
         TextView tvTitle = root.findViewById(R.id.tvDialogTitle);
         tvTitle.setText(isAudio ? "Audio Tracks" : "Subtitles");
@@ -132,7 +132,11 @@ final class PlayerDialogsHelper {
             tvName.setTextColor(selected ? 0xFFF1F3F7 : 0xFF8E94A3);
             tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tvName.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            row.addView(tvName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tvName.setMaxLines(2);
+            tvName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nlp.setMarginEnd(UiHelper.dp(act, 8));
+            row.addView(tvName, nlp);
 
             if (selected) {
                 TextView tvActive = new TextView(act);
@@ -692,7 +696,7 @@ final class PlayerDialogsHelper {
         BottomSheetDialog bs = new BottomSheetDialog(act);
         LinearLayout root = createSheetRoot(act, "Subtitle Appearance");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.45f);
+        scroll.setMaxHeightFraction(0.55f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
@@ -1037,20 +1041,36 @@ final class PlayerDialogsHelper {
         tv.setText(title);
         tv.setTextColor(0xFF8E94A3);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        tv.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        tv.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 5));
         parent.addView(tv);
 
-        LinearLayout row = new LinearLayout(act);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        int cols = labels.length >= 4 ? 2 : Math.max(1, labels.length);
         TextView[] chips = new TextView[labels.length];
+        LinearLayout curRow = null;
+        int gapH = UiHelper.dp(act, 6);
+        int gapV = UiHelper.dp(act, 6);
+        int padH = UiHelper.dp(act, 10);
+
         for (int i = 0; i < labels.length; i++) {
+            if (i % cols == 0) {
+                curRow = new LinearLayout(act);
+                curRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) rowLp.topMargin = gapV;
+                parent.addView(curRow, rowLp);
+            }
             final int idx = i;
             boolean sel = vals[i] == curVal;
             TextView c = makeChip(act, labels[i], sel, accent);
-            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            c.setSingleLine(true);
+            c.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            c.setPadding(padH, 0, padH, 0);
             chips[i] = c;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
-            lp.setMargins(UiHelper.dp(act, 2), 0, UiHelper.dp(act, 2), 0);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            if (i % cols != cols - 1) lp.setMarginEnd(gapH);
             c.setOnClickListener(v -> {
                 for (int j = 0; j < chips.length; j++) {
                     boolean active = j == idx;
@@ -1066,8 +1086,7 @@ final class PlayerDialogsHelper {
                 }
                 onPick.accept(vals[idx]);
             });
-            row.addView(c, lp);
+            curRow.addView(c, lp);
         }
-        parent.addView(row);
     }
 }
