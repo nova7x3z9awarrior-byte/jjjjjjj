@@ -101,7 +101,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     private SeekBar seekBar;
 
     private boolean isLocked = false, kidsLock = false, isBgPlay = false, isNightMode = false, isMirrored = false;
-    private boolean isMuted = false, isDraggingSeek = false, isLongPressing = false, pendingResumeApplied = false;
+    private boolean isMuted = false, isDraggingSeek = false, isSwipeSeeking = false, isLongPressing = false, pendingResumeApplied = false;
     private boolean sleepAtEnd = false, sleepAtQueueEnd = false, launchedFromResume = false;
     private boolean isModalOpen = false, hasStartedPlayback = false, volumeRampDone = false, surfacesCreated = false;
     private boolean audioTrackWarmedUp = false, voutReceived = false, fallbackAttempted = false, autoLangApplied = false;
@@ -191,6 +191,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        prefs = new PrefsManager(this);
+        applyInitialLaunchOrientation(getIntent());
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -200,7 +202,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         }
         setContentView(R.layout.activity_player);
 
-        prefs = new PrefsManager(this);
         vaultManager = new VaultManager(this);
         decoderMode = prefs.getDecoderMode();
         volumeBoost = prefs.getDefaultVolumeBoost();
@@ -314,24 +315,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
     }
 
     private void initAudioSessionAndWarmup() {
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am != null && audioSessionId <= 0) {
-            try {
-                audioSessionId = am.generateAudioSessionId();
-            } catch (Exception ignored) {
-                audioSessionId = 0;
-            }
-        }
+        audioSessionId = 0;
         if (prefs.getAudioOutputMode() != 1 && !audioTrackWarmedUp) {
             audioTrackWarmedUp = true;
-            final int sid = audioSessionId;
-            playerBgExec.execute(() -> warmUpAudioTrackSilent(sid));
+            playerBgExec.execute(() -> warmUpAudioTrackSilent(0));
         }
     }
 
     /**
      * Eliminates the hardware DSP / AudioTrack initialization click ("thak") on Android devices
-     * by pre-warming the audio session with 140ms of zero PCM before LibVLC renders real audio.
+     * by pre-warming the audio pipeline cleanly with silent PCM without colliding session IDs.
      */
     private static void warmUpAudioTrackSilent(int sessionId) {
         AudioTrack track = null;
@@ -357,10 +350,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             if (sessionId > 0) tb.setSessionId(sessionId);
             track = tb.build();
             if (track.getState() == AudioTrack.STATE_INITIALIZED) {
-                byte[] silence = new byte[Math.min(bufSize, 26880)];
+                byte[] silence = new byte[Math.min(bufSize, 19200)];
                 track.setVolume(0f);
                 track.play();
                 track.write(silence, 0, silence.length);
+                track.flush();
                 track.stop();
             }
         } catch (Throwable ignored) {
@@ -378,9 +372,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             opts.add("--aout=opensles");
         } else {
             opts.add("--aout=android_audiotrack");
-            if (audioSessionId > 0) {
-                opts.add("--audiotrack-session-id=" + audioSessionId);
-            }
         }
         opts.add("--file-caching=450");
         opts.add("--network-caching=800");
@@ -669,26 +660,26 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
 
     private void rampVolumeIn(final int seq) {
         volumeRampHandler.removeCallbacksAndMessages(null);
-        if (mMediaPlayer == null || isMuted) {
+        if (mMediaPlayer == null || isMuted || isDraggingSeek || isSwipeSeeking) {
             if (mMediaPlayer != null) mMediaPlayer.setVolume(0);
             return;
         }
         final int target = volumeBoost;
         if (!prefs.isStartupFadeEnabled()) {
             volumeRampHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted) {
+                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                     mMediaPlayer.setVolume(target);
                 }
-            }, 75L);
+            }, 95L);
             return;
         }
-        // Hold silent past initial audio frame decode (75ms), then cubic ramp up to target (155ms total)
-        final float[] curve = {0.03f, 0.08f, 0.16f, 0.27f, 0.42f, 0.58f, 0.74f, 0.88f, 0.96f, 1.0f};
-        final int[] delays = {75, 90, 106, 122, 139, 156, 174, 192, 210, 230};
+        // Hold silent past initial audio frame decode (95ms), then smooth S-curve ramp up to target
+        final float[] curve = {0.02f, 0.06f, 0.13f, 0.23f, 0.36f, 0.51f, 0.67f, 0.82f, 0.93f, 1.0f};
+        final int[] delays = {95, 115, 136, 158, 180, 203, 226, 250, 274, 300};
         for (int i = 0; i < curve.length; i++) {
             final int v = Math.round(target * curve[i]);
             volumeRampHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted) {
+                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
                     mMediaPlayer.setVolume(v);
                 }
             }, delays[i]);
@@ -703,6 +694,33 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             mMediaPlayer.setVolume(isMuted ? 0 : volumeBoost);
         }
         syncMuteUiOnly();
+    }
+
+    private void applyInitialLaunchOrientation(@Nullable Intent intent) {
+        if (prefs == null) return;
+        VideoItem item = null;
+        if (PlaylistHolder.currentList != null && PlaylistHolder.currentIndex >= 0
+                && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
+            item = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
+        }
+        if (item == null && intent != null) {
+            int kw = intent.getIntExtra("known_width", 0);
+            int kh = intent.getIntExtra("known_height", 0);
+            if (kw > 0 && kh > 0) {
+                VideoItem temp = new VideoItem();
+                temp.width = kw;
+                temp.height = kh;
+                item = temp;
+            }
+        } else if (item != null && (item.width <= 0 || item.height <= 0) && intent != null) {
+            int kw = intent.getIntExtra("known_width", 0);
+            int kh = intent.getIntExtra("known_height", 0);
+            if (kw > 0 && kh > 0) {
+                item.width = kw;
+                item.height = kh;
+            }
+        }
+        applyResolvedOrientation(item);
     }
 
     private String resolveFolderName(VideoItem item) {
@@ -1213,25 +1231,56 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
 
     private void performSeekWithAntiPop(long targetMs, boolean fastSeek) {
         if (mMediaPlayer == null) return;
+        final int seq = playbackSeq;
         final int token = ++seekAudioToken;
+        volumeRampHandler.removeCallbacksAndMessages(null);
         seekVolumeHandler.removeCallbacksAndMessages(null);
-        boolean shouldRamp = volumeRampDone && !isMuted;
-        if (shouldRamp) {
-            mMediaPlayer.setVolume(0);
-        }
-        mMediaPlayer.setTime(targetMs, fastSeek);
-        if (shouldRamp) {
-            final int target = volumeBoost;
-            final float[] steps = {0.15f, 0.42f, 0.74f, 1.0f};
-            final long[] delays = {42L, 62L, 84L, 108L};
-            for (int i = 0; i < steps.length; i++) {
-                final int v = Math.round(target * steps[i]);
-                seekVolumeHandler.postDelayed(() -> {
-                    if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && token == seekAudioToken && volumeRampDone && !isMuted) {
-                        mMediaPlayer.setVolume(v);
-                    }
-                }, delays[i]);
+        final boolean holdMuteForActiveDrag = isDraggingSeek || isSwipeSeeking;
+        final boolean needRamp = !isMuted && !holdMuteForActiveDrag;
+
+        int prevVol = 0;
+        try { prevVol = mMediaPlayer.getVolume(); } catch (Exception ignored) {}
+        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+
+        Runnable dispatchTime = () -> {
+            if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq || token != seekAudioToken) {
+                return;
             }
+            try {
+                mMediaPlayer.setTime(targetMs, fastSeek);
+            } catch (Exception ignored) {}
+
+            if (needRamp) {
+                volumeRampDone = true;
+                final int target = volumeBoost;
+                if (!prefs.isStartupFadeEnabled()) {
+                    seekVolumeHandler.postDelayed(() -> {
+                        if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                                && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
+                            mMediaPlayer.setVolume(target);
+                        }
+                    }, 135L);
+                } else {
+                    final float[] steps = {0.02f, 0.06f, 0.13f, 0.23f, 0.36f, 0.51f, 0.67f, 0.82f, 0.93f, 1.0f};
+                    final long[] delays = {140L, 160L, 180L, 200L, 222L, 244L, 266L, 288L, 312L, 338L};
+                    for (int i = 0; i < steps.length; i++) {
+                        final int v = Math.round(target * steps[i]);
+                        seekVolumeHandler.postDelayed(() -> {
+                            if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                                    && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
+                                mMediaPlayer.setVolume(v);
+                            }
+                        }, delays[i]);
+                    }
+                }
+            }
+        };
+
+        if (prevVol > 0) {
+            // Give Android AudioTrack 1 frame (22ms) to zero mixer gain before flushing decoder buffers
+            seekVolumeHandler.postDelayed(dispatchTime, 22L);
+        } else {
+            dispatchTime.run();
         }
     }
 
@@ -1249,6 +1298,24 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         } else if (action.scheduleFlushDelayMs > 0L) {
             handler.removeCallbacks(seekFlushRun);
             handler.postDelayed(seekFlushRun, action.scheduleFlushDelayMs);
+        } else if (fromRelease && !isMuted && !isDraggingSeek && !isSwipeSeeking && mMediaPlayer.getVolume() == 0) {
+            // Finger released near last dispatched target: ensure smooth fade-in restores audio
+            final int seq = playbackSeq;
+            final int token = ++seekAudioToken;
+            volumeRampDone = true;
+            seekVolumeHandler.removeCallbacksAndMessages(null);
+            final int target = volumeBoost;
+            final float[] steps = {0.04f, 0.14f, 0.30f, 0.52f, 0.76f, 1.0f};
+            final long[] delays = {80L, 105L, 130L, 160L, 190L, 225L};
+            for (int i = 0; i < steps.length; i++) {
+                final int v = Math.round(target * steps[i]);
+                seekVolumeHandler.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
+                            && token == seekAudioToken && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
+                        mMediaPlayer.setVolume(v);
+                    }
+                }, delays[i]);
+            }
         }
     }
 
@@ -1290,11 +1357,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                     tvRemainingTime.setText(formatEndTime(0, len));
                 }
             } else if (ev.type == MediaPlayer.Event.TimeChanged) {
-                if (!volumeRampDone) {
+                long t = ev.getTimeChanged();
+                boolean waitingInitialResume = !pendingResumeApplied && pendingResumeMs > 0L;
+                if (!volumeRampDone && !waitingInitialResume && t >= 20L) {
                     volumeRampDone = true;
                     rampVolumeIn(playbackSeq);
                 }
-                long t = ev.getTimeChanged();
                 if (abPointA >= 0 && abPointB > abPointA && t >= abPointB) {
                     requestSeek(abPointA, true, true, false);
                     return;
@@ -1311,10 +1379,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             } else if (ev.type == MediaPlayer.Event.Playing) {
                 btnPlayPause.setImageResource(R.drawable.ic_pause);
                 updateMediaSessionState(PlaybackState.STATE_PLAYING);
-                if (!volumeRampDone) {
-                    volumeRampDone = true;
-                    rampVolumeIn(playbackSeq);
-                }
                 applyPreferredLanguageTracks();
                 long len = Math.max(totalLen, mMediaPlayer.getLength());
                 if (len > 0 && len != totalLen) {
@@ -1323,7 +1387,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                 }
                 if (!pendingResumeApplied && pendingResumeMs > 0L && (len <= 0 || pendingResumeMs < len - 1500L)) {
                     pendingResumeApplied = true;
-                    requestSeek(pendingResumeMs, true, true, false);
+                    mMediaPlayer.setVolume(0);
+                    requestSeek(pendingResumeMs, true, true, true);
+                } else if (!volumeRampDone) {
+                    pendingResumeApplied = true;
+                    volumeRampDone = true;
+                    rampVolumeIn(playbackSeq);
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
                 btnPlayPause.setImageResource(R.drawable.ic_play);
@@ -1439,6 +1508,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {
                 isDraggingSeek = true;
+                volumeRampHandler.removeCallbacksAndMessages(null);
+                seekVolumeHandler.removeCallbacksAndMessages(null);
+                seekAudioToken++;
+                if (mMediaPlayer != null) mMediaPlayer.setVolume(0);
                 handler.removeCallbacks(hideRun);
             }
             @Override public void onStopTrackingTouch(SeekBar sb) {
@@ -2107,11 +2180,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         if (swPitch != null) {
             boolean pOn = prefs.isPitchPreserveSpeed();
             swPitch.setChecked(pOn);
-            swPitch.setThumbTintList(ColorStateList.valueOf(pOn ? accent : 0xFFA1A3AD));
-            swPitch.setTrackTintList(ColorStateList.valueOf(pOn ? accentSoft : 0xFF292D3A));
+            swPitch.setThumbTintList(ColorStateList.valueOf(pOn ? 0xFFFFFFFF : 0xFFE4E7EE));
+            swPitch.setTrackTintList(ColorStateList.valueOf(pOn ? 0xFF4B8DF8 : 0xFF363A46));
             swPitch.setOnCheckedChangeListener((b, chk) -> {
-                swPitch.setThumbTintList(ColorStateList.valueOf(chk ? accent : 0xFFA1A3AD));
-                swPitch.setTrackTintList(ColorStateList.valueOf(chk ? accentSoft : 0xFF292D3A));
+                swPitch.setThumbTintList(ColorStateList.valueOf(chk ? 0xFFFFFFFF : 0xFFE4E7EE));
+                swPitch.setTrackTintList(ColorStateList.valueOf(chk ? 0xFF4B8DF8 : 0xFF363A46));
                 prefs.raw().edit().putBoolean("pitch_preserve", chk).apply();
                 showHud(chk ? "Pitch Preservation: ON" : "Pitch Preservation: OFF");
             });
@@ -2482,6 +2555,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                             else if (prefs.isGestureBright() && touchSide == prefs.getBrightSide()) mode = 1;
                         } else if (prefs.isGestureSwipeSeek()) {
                             mode = 3;
+                            isSwipeSeeking = true;
+                            volumeRampHandler.removeCallbacksAndMessages(null);
+                            seekVolumeHandler.removeCallbacksAndMessages(null);
+                            seekAudioToken++;
+                            if (mMediaPlayer != null) mMediaPlayer.setVolume(0);
                         }
                     }
                     if (mode == 1) {
@@ -2506,8 +2584,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
                         updateSeekUi(lastSwipeTarget, maxL);
                         requestSeek(lastSwipeTarget, false, true, false);
                     }
-                } else if (action == MotionEvent.ACTION_UP) {
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     if (mode == 3) {
+                        isSwipeSeeking = false;
                         requestSeek(lastSwipeTarget, true, true, true);
                     }
                     if (mode != 0) {
@@ -2778,5 +2857,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerDialogsHe
         cleanupVaultPlay();
         if (tempSubFile != null && tempSubFile.exists()) tempSubFile.delete();
         if (tempIntentVideoFile != null && tempIntentVideoFile.exists()) tempIntentVideoFile.delete();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
     }
 }

@@ -25,12 +25,20 @@
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowFullscreen">true</item>
+        <item name="android:windowAnimationStyle">@style/PlayerWindowAnimation</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:textColorPrimary">@color/nexa_text_primary</item>
         <item name="android:textColorSecondary">@color/nexa_text_secondary</item>
         <item name="alertDialogTheme">@style/NexaDialogTheme</item>
         <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
+    </style>
+
+    <style name="PlayerWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/player_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/player_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/player_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/player_fade_out</item>
     </style>
 
     <style name="NexaDialogTheme" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">

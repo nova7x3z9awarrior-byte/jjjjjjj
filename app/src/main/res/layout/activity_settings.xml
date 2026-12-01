@@ -54,7 +54,7 @@
         android:layout_marginHorizontal="16dp"
         android:layout_marginTop="2dp"
         android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_card_dark"
+        android:background="@drawable/bg_search_flat"
         android:hint="Search settings..."
         android:inputType="text"
         android:paddingHorizontal="14dp"
@@ -82,8 +82,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="8dp"
+                android:paddingHorizontal="0dp"
+                android:paddingTop="4dp"
                 android:paddingBottom="28dp" />
 
             <TextView

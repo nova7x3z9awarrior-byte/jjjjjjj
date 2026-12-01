@@ -509,8 +509,8 @@ public class MainActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.btnBatchVault)).setTextColor(0xFF65A3FF);
         ImageView tabVaultIcon = findViewById(R.id.ivTabVaultIcon);
         ImageView tabSettingsIcon = findViewById(R.id.ivTabSettingsIcon);
-        if (tabVaultIcon != null) tabVaultIcon.setImageTintList(ColorStateList.valueOf(0xFF65A3FF));
-        if (tabSettingsIcon != null) tabSettingsIcon.setImageTintList(ColorStateList.valueOf(0xFF65A3FF));
+        if (tabVaultIcon != null) tabVaultIcon.setImageTintList(ColorStateList.valueOf(0xFFD4D8E2));
+        if (tabSettingsIcon != null) tabSettingsIcon.setImageTintList(ColorStateList.valueOf(0xFFD4D8E2));
         if (btnFilter != null) {
             btnFilter.setImageTintList(ColorStateList.valueOf(filterSpec.isActive() ? accent : 0xFFB8BBC5));
         }
@@ -520,14 +520,16 @@ public class MainActivity extends AppCompatActivity {
         pillBg.setCornerRadius(UiHelper.dp(this, 14));
         if (navMode == 0) {
             ivNavVideo.setBackground(pillBg);
-            ivNavVideo.setImageTintList(ColorStateList.valueOf(0xFF5796FF));
+            ivNavVideo.setImageResource(R.drawable.ic_nav_media_active);
+            ivNavVideo.setImageTintList(null);
             ivNavSettings.setBackground(null);
-            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFFB8BBC5));
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF8E94A3));
         } else {
             ivNavSettings.setBackground(pillBg);
-            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF5796FF));
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF65A3FF));
             ivNavVideo.setBackground(null);
-            ivNavVideo.setImageTintList(ColorStateList.valueOf(0xFFB8BBC5));
+            ivNavVideo.setImageResource(R.drawable.ic_nav_media_inactive);
+            ivNavVideo.setImageTintList(null);
         }
     }
 
@@ -890,12 +892,26 @@ public class MainActivity extends AppCompatActivity {
     private void styleTopTitle(boolean isBrandHome) {
         if (isBrandHome) {
             tvTopTitle.setTypeface(brandTypeface, Typeface.BOLD);
-            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-            tvTopTitle.setLetterSpacing(0.015f);
+            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+            tvTopTitle.setLetterSpacing(0.01f);
         } else {
             tvTopTitle.setTypeface(regularTitleTypeface, Typeface.NORMAL);
             tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
             tvTopTitle.setLetterSpacing(0f);
+        }
+    }
+
+    private void applyTwoToneBrandTitle() {
+        String full = getString(R.string.app_name);
+        int sp = full.indexOf(' ');
+        if (sp > 0 && sp < full.length() - 1) {
+            android.text.SpannableString ss = new android.text.SpannableString(full);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFFF1F3F7), 0, sp, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4D8FF5), sp, full.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            tvTopTitle.setText(ss);
+        } else {
+            tvTopTitle.setText(full);
+            tvTopTitle.setTextColor(0xFFF1F3F7);
         }
     }
 
@@ -918,8 +934,10 @@ public class MainActivity extends AppCompatActivity {
         homeCoordinator.setVisibility(View.VISIBLE);
         recyclerView.setVisibility(View.VISIBLE);
         applyCustomAccent();
-        tvNavVideo.setTextColor(0xFFF1F2F6);
-        tvNavSettings.setTextColor(0xFFA1A3AD);
+        tvNavVideo.setTextColor(0xFFF1F3F7);
+        tvNavVideo.setTypeface(Typeface.DEFAULT_BOLD);
+        tvNavSettings.setTextColor(0xFF8E94A3);
+        tvNavSettings.setTypeface(Typeface.DEFAULT);
 
         String destKey = currentDestKey();
         boolean sameDestination = destKey.equals(lastRenderKey);
@@ -967,13 +985,12 @@ public class MainActivity extends AppCompatActivity {
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(false);
-            tvTopTitle.setTextColor(0xFFF1F2F6);
+            tvTopTitle.setTextColor(0xFFF1F3F7);
         } else {
             btnBackMain.setVisibility(View.GONE);
-            ivBrandLogo.setVisibility(View.VISIBLE);
+            ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(true);
-            tvTopTitle.setText(R.string.app_name);
-            tvTopTitle.setTextColor(0xFFF1F2F6);
+            applyTwoToneBrandTitle();
         }
 
         if (category == 0 && !filterSpec.isActive()) {
@@ -1079,10 +1096,12 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnTopMore).setVisibility(View.GONE);
         styleTopTitle(false);
         tvTopTitle.setText("Settings");
-        tvTopTitle.setTextColor(0xFFF1F2F6);
+        tvTopTitle.setTextColor(0xFFF1F3F7);
         applyCustomAccent();
-        tvNavVideo.setTextColor(0xFFA1A3AD);
-        tvNavSettings.setTextColor(0xFFF1F2F6);
+        tvNavVideo.setTextColor(0xFF8E94A3);
+        tvNavVideo.setTypeface(Typeface.DEFAULT);
+        tvNavSettings.setTextColor(0xFFF1F3F7);
+        tvNavSettings.setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     private void attachFolderAdapter() {
@@ -1662,10 +1681,14 @@ public class MainActivity extends AppCompatActivity {
         Intent i = new Intent(this, PlayerActivity.class);
         i.putExtra("from_resume", fromResume);
         if (pos >= 0 && pos < list.size()) {
-            i.putExtra("fallback_path", list.get(pos).path);
-            i.putExtra("fallback_title", list.get(pos).title);
+            VideoItem chosen = list.get(pos);
+            i.putExtra("fallback_path", chosen.path);
+            i.putExtra("fallback_title", chosen.title);
+            i.putExtra("known_width", chosen.width);
+            i.putExtra("known_height", chosen.height);
         }
         startActivity(i);
+        overridePendingTransition(0, 0);
     }
 
     private void updateResumeFabVisibility() {

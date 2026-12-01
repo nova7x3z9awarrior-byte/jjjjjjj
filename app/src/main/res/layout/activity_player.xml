@@ -235,7 +235,7 @@
                     android:id="@+id/btnPlayerBack"
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
-                    android:background="@drawable/bg_player_btn_pill"
+                    android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/cd_back"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_back" />
@@ -245,7 +245,7 @@
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
                     android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_player_btn_pill"
+                    android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/cd_playlist_queue"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_playlist_play" />
@@ -255,7 +255,7 @@
                     android:layout_width="@dimen/player_top_btn_size"
                     android:layout_height="@dimen/player_top_btn_size"
                     android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_player_btn_pill"
+                    android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Bookmarks and chapters"
                     android:padding="@dimen/player_top_icon_pad"
                     android:src="@drawable/ic_bookmark" />
@@ -283,7 +283,7 @@
                 android:layout_width="@dimen/player_top_btn_size"
                 android:layout_height="@dimen/player_top_btn_size"
                 android:layout_margin="4dp"
-                android:background="@drawable/bg_player_btn_pill"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_mute"
                 android:padding="@dimen/player_top_icon_pad"
                 android:src="@drawable/ic_volume" />
@@ -293,7 +293,7 @@
                 android:layout_width="@dimen/player_top_btn_size"
                 android:layout_height="@dimen/player_top_btn_size"
                 android:layout_margin="4dp"
-                android:background="@drawable/bg_player_btn_pill"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_rotate"
                 android:padding="@dimen/player_top_icon_pad"
                 android:src="@drawable/ic_rotate" />
@@ -303,7 +303,7 @@
                 android:layout_width="@dimen/player_top_btn_size"
                 android:layout_height="@dimen/player_top_btn_size"
                 android:layout_margin="4dp"
-                android:background="@drawable/bg_player_btn_pill"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_screenshot"
                 android:padding="@dimen/player_top_icon_pad"
                 android:src="@drawable/ic_screenshot" />
@@ -313,7 +313,8 @@
             android:id="@+id/bottomControls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_alignParentBottom="true"
+            android:layout_above="@id/centerPlaybackPanel"
+            android:layout_marginBottom="4dp"
             android:orientation="vertical"
             android:paddingHorizontal="12dp"
             android:paddingBottom="@dimen/player_bottom_controls_padding_bottom">
@@ -383,9 +384,9 @@
             <SeekBar
                 android:id="@+id/seekBar"
                 android:layout_width="match_parent"
-                android:layout_height="34dp"
+                android:layout_height="28dp"
                 android:maxHeight="3dp"
-                android:minHeight="34dp"
+                android:minHeight="28dp"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:progressDrawable="@drawable/seek_progress"
@@ -396,7 +397,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="-2dp"
+                android:layout_marginTop="-4dp"
                 android:paddingHorizontal="4dp">
 
                 <TextView
@@ -408,7 +409,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="36dp"
+                    android:minHeight="26dp"
                     android:paddingHorizontal="8dp"
                     android:shadowColor="#CC000000"
                     android:shadowRadius="4"
@@ -426,7 +427,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="36dp"
+                    android:minHeight="26dp"
                     android:paddingHorizontal="8dp"
                     android:shadowColor="#CC000000"
                     android:shadowRadius="4"

@@ -1,28 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="nexa_bg">#111216</color>
-    <color name="nexa_bar">#111216</color>
-    <color name="nexa_surface">#171B26</color>
-    <color name="nexa_surface_alt">#1B2030</color>
-    <color name="nexa_surface_elevated">#202638</color>
-    <color name="nexa_badge_bg">#202638</color>
-    <color name="nexa_divider">#242630</color>
-    <color name="nexa_border">#292D3A</color>
+    <color name="nexa_bg">#121318</color>
+    <color name="nexa_bar">#121318</color>
+    <color name="nexa_surface">#181A22</color>
+    <color name="nexa_surface_alt">#1C1F2A</color>
+    <color name="nexa_surface_elevated">#222633</color>
+    <color name="nexa_badge_bg">#222633</color>
+    <color name="nexa_divider">#1F222C</color>
+    <color name="nexa_border">#2A2E3B</color>
     <color name="nexa_blue">#4D8FF5</color>
     <color name="nexa_blue_secondary">#367DE8</color>
-    <color name="nexa_blue_soft">#202D49</color>
+    <color name="nexa_blue_soft">#1E2942</color>
     <color name="nexa_blue_light">#65A3FF</color>
-    <color name="nexa_ripple">#315FA8</color>
-    <color name="nexa_danger">#F04444</color>
+    <color name="nexa_ripple">#1CE0E4EC</color>
+    <color name="nexa_danger">#E53935</color>
     <color name="nexa_warning">#F2B84B</color>
     <color name="nexa_success">#26BFA5</color>
-    <color name="nexa_text_primary">#F1F2F6</color>
-    <color name="nexa_text_secondary">#A1A3AD</color>
-    <color name="nexa_text_muted">#777B87</color>
+    <color name="nexa_text_primary">#F1F3F7</color>
+    <color name="nexa_text_secondary">#8E94A3</color>
+    <color name="nexa_text_muted">#747987</color>
     <color name="nexa_text_disabled">#555966</color>
-    <color name="nexa_icon_primary">#B8BBC5</color>
+    <color name="nexa_icon_primary">#D4D8E2</color>
     <color name="nexa_icon_active">#5796FF</color>
     <color name="nexa_icon_disabled">#666A75</color>
-    <color name="player_panel_bg">#171B26</color>
-    <color name="player_divider">#292D3A</color>
+    <color name="player_panel_bg">#181A22</color>
+    <color name="player_divider">#2A2E3B</color>
 </resources>
